@@ -12,7 +12,9 @@ services:
     # Pinned; bump deliberately (https://github.com/cloudflare/cloudflared/releases).
     image: cloudflare/cloudflared:2026.11.2
     restart: unless-stopped
-    command: tunnel --no-autoupdate run
+    # HTTP/2 over TCP 443 instead of the default QUIC (UDP 7844): networks
+    # that block or throttle UDP otherwise take the site down (Cloudflare 530).
+    command: tunnel --no-autoupdate --protocol http2 run
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
     depends_on:
