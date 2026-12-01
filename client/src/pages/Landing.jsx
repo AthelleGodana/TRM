@@ -30,14 +30,13 @@ export default function Landing() {
       <PublicNav />
 
       <main id="main" className="relative flex-1 flex flex-col items-center justify-center text-center px-4 pt-32 pb-12">
-        <h1 className="font-extrabold uppercase tracking-tighter leading-[0.92] text-[clamp(1.9rem,9vw,6.5rem)]">
+        <h1 className="font-extrabold uppercase tracking-tighter leading-[0.92] text-[clamp(1.9rem,7.4vw,6rem)]">
           <span className="block text-slate-900 dark:text-white">The future of</span>
-          <span className="block text-primary-600 dark:text-primary-400">Fleet intelligence</span>
+          <span className="block text-primary-600 dark:text-primary-400">Transport Management</span>
         </h1>
 
-        <p className="mt-7 max-w-xl text-base sm:text-lg font-semibold text-slate-600 dark:text-slate-200">
-          Live tracking, routes, M-Pesa payments and fuel records for universities, schools and companies
-          across Kenya.
+        <p className="mt-7 max-w-xl text-base sm:text-lg font-semibold text-slate-600 dark:text-slate-200 [text-wrap:balance]">
+          Better Transport. Safer Passengers. Smarter Operations. All in one platform.
         </p>
 
         <div className="mt-10 flex flex-col sm:flex-row gap-4 w-full sm:w-auto">
