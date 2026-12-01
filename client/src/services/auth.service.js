@@ -19,6 +19,8 @@ export const fetchMe = () => api.get('/auth/me').then((r) => r.data);
 
 // Onboarding calls authenticate with the short-lived onboarding token.
 const onboarding = (token) => ({ headers: { Authorization: `Bearer ${token}` } });
+export const lookupOrganization = (token, code) =>
+  api.get(`/onboarding/organizations/${encodeURIComponent(code)}`, onboarding(token)).then((r) => r.data);
 export const requestAccess = (token, body) =>
   api.post('/onboarding/access-requests', body, onboarding(token)).then((r) => r.data);
 export const registerOrganization = (token, body) =>

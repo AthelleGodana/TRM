@@ -1,6 +1,7 @@
 import { systemPrisma as db } from '../config/db.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { verifyOnboardingToken } from '../services/session.service.js';
+import { requestableRoles } from '../config/roles.js';
 
 const PROFILES = ['UNIVERSITY', 'SCHOOL', 'COMPANY'];
 
@@ -30,19 +31,43 @@ async function uniqueSlug(name) {
   return `${base}-${Date.now()}`;
 }
 
-// POST /onboarding/access-requests — { organizationCode, message }
-// Asks an existing organisation for access. The organisation code is the
-// slug its administrator shares; there is no public directory.
-export const requestAccess = asyncHandler(async (req, res) => {
-  const code = String(req.body?.organizationCode || '').trim().toLowerCase();
-  const message = req.body?.message ? String(req.body.message).slice(0, 500) : null;
-  const org = code && await db.organization.findFirst({ where: { slug: code, status: 'ACTIVE' } });
+const activeOrgByCode = (value) => {
+  const code = String(value || '').trim().toLowerCase();
+  return code ? db.organization.findFirst({ where: { slug: code, status: 'ACTIVE' } }) : null;
+};
+
+// GET /onboarding/organizations/:code — the organisation behind a code and
+// the roles a requester may ask for there (e.g. Parent at a school). The
+// code is the secret the transport office shares, so this reveals nothing
+// a request would not.
+export const lookupOrganization = asyncHandler(async (req, res) => {
+  const org = await activeOrgByCode(req.params.code);
   if (!org) return res.status(404).json({ error: 'No active organisation uses that code.' });
+  res.json({ organization: { name: org.name, profile: org.profile }, roles: requestableRoles(org.profile) });
+});
+
+// POST /onboarding/access-requests — { organizationCode, role, message }
+// Asks an existing organisation for access as `role` (a passenger role or
+// driver). An administrator approves it and can choose a different role.
+// The organisation code is the slug its administrator shares; there is no
+// public directory.
+export const requestAccess = asyncHandler(async (req, res) => {
+  const message = req.body?.message ? String(req.body.message).slice(0, 500) : null;
+  const org = await activeOrgByCode(req.body?.organizationCode);
+  if (!org) return res.status(404).json({ error: 'No active organisation uses that code.' });
+  const allowed = requestableRoles(org.profile);
+  const requestedRole = req.body?.role;
+  if (!allowed.some((r) => r.role === requestedRole)) {
+    return res.status(400).json({
+      error: `Choose how you will use Transtrack: ${allowed.map((r) => r.label).join(' or ')}.`,
+      roles: allowed,
+    });
+  }
 
   await db.accessRequest.upsert({
     where: { organizationId_userId: { organizationId: org.id, userId: req.onboardingUserId } },
-    update: { status: 'PENDING', message, reviewedAt: null, reviewedById: null },
-    create: { organizationId: org.id, userId: req.onboardingUserId, message },
+    update: { status: 'PENDING', message, requestedRole, reviewedAt: null, reviewedById: null },
+    create: { organizationId: org.id, userId: req.onboardingUserId, message, requestedRole },
   });
   res.status(201).json({ message: `Your request was sent to ${org.name}. You can sign in once an administrator approves it.` });
 });

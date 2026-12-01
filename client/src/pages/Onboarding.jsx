@@ -1,18 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Building2, GraduationCap, Hourglass, School, ShieldX } from 'lucide-react';
+import { Building2, CircleCheck, GraduationCap, Hourglass, School, ShieldX } from 'lucide-react';
 import ErrorMessage from '../components/common/ErrorMessage';
 import ThemeToggle from '../components/common/ThemeToggle';
 import ButtonSelect from '../components/common/ButtonSelect';
 import Brand from '../components/layout/Brand';
-import { registerOrganization, requestAccess } from '../services/auth.service';
+import { lookupOrganization, registerOrganization, requestAccess } from '../services/auth.service';
 
 const PROFILE_OPTIONS = [
   { value: 'UNIVERSITY', label: <span className="inline-flex items-center gap-1.5"><GraduationCap size={16} aria-hidden="true" /> University</span> },
   { value: 'SCHOOL', label: <span className="inline-flex items-center gap-1.5"><School size={16} aria-hidden="true" /> School</span> },
   { value: 'COMPANY', label: <span className="inline-flex items-center gap-1.5"><Building2 size={16} aria-hidden="true" /> Company</span> },
 ];
+
+// Example messages for the administrator, by the role being asked for.
+const MESSAGE_HINTS = {
+  STUDENT: "e.g. I'm a second-year student on the Westlands route",
+  PARENT: "e.g. My daughter Zawadi is in Grade 4 and takes the Karen bus",
+  DRIVER: "e.g. I drive KDA 412B on the Westlands route",
+};
 
 const listNames = (names = []) => (names.length <= 1 ? names[0] || ''
   : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
@@ -57,11 +64,30 @@ export default function Onboarding() {
   const [organizations, setOrganizations] = useState(initial.organizations);
   const [showForm, setShowForm] = useState(initial.status === 'NEEDS_ONBOARDING');
   const [mode, setMode] = useState('request');
-  const [form, setForm] = useState({ organizationCode: '', message: '', name: '', profile: '' });
+  const [form, setForm] = useState({ organizationCode: '', role: '', message: '', name: '', profile: '' });
+  // The organisation behind the typed code and the roles one may ask for.
+  const [found, setFound] = useState({ state: 'idle', organization: null, roles: [] });
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Looks the code up shortly after typing stops, to show the organisation
+  // and the roles on offer (e.g. Parent at a school).
+  useEffect(() => {
+    const code = form.organizationCode.trim().toLowerCase();
+    if (mode !== 'request' || !token || code.length < 3) { setFound({ state: 'idle', organization: null, roles: [] }); return undefined; }
+    setFound((f) => ({ ...f, state: 'loading' }));
+    const timer = setTimeout(() => {
+      lookupOrganization(token, code)
+        .then(({ organization, roles }) => {
+          setFound({ state: 'found', organization, roles });
+          setForm((f) => ({ ...f, role: roles.length === 1 ? roles[0].role : roles.some((r) => r.role === f.role) ? f.role : '' }));
+        })
+        .catch((err) => setFound({ state: err.response?.status === 404 ? 'notfound' : 'error', organization: null, roles: [] }));
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [form.organizationCode, mode, token]);
 
   const update = (key) => (e) => {
     setForm({ ...form, [key]: e.target.value });
@@ -71,6 +97,8 @@ export default function Onboarding() {
   const validate = () => {
     const next = {};
     if (mode === 'request' && !form.organizationCode.trim()) next.organizationCode = 'Enter your organisation code.';
+    else if (mode === 'request' && found.state === 'notfound') next.organizationCode = 'No active organisation uses that code.';
+    else if (mode === 'request' && found.state === 'found' && !form.role) next.role = 'Choose how you will use Transtrack.';
     if (mode === 'register') {
       if (form.name.trim().length < 3) next.name = 'Enter at least 3 characters.';
       if (!form.profile) next.profile = 'Choose the type of organisation.';
@@ -86,7 +114,7 @@ export default function Onboarding() {
     setSubmitting(true);
     try {
       const result = mode === 'request'
-        ? await requestAccess(token, { organizationCode: form.organizationCode.trim(), message: form.message })
+        ? await requestAccess(token, { organizationCode: form.organizationCode.trim(), role: form.role, message: form.message })
         : await registerOrganization(token, { name: form.name.trim(), profile: form.profile });
       setDone(result.message);
       setShowForm(false);
@@ -94,7 +122,10 @@ export default function Onboarding() {
     } catch (err) {
       const message = err.response?.data?.error || 'Something went wrong. Please try again.';
       if (mode === 'request' && err.response?.status === 404) setErrors({ organizationCode: message });
-      else setError(message);
+      else if (mode === 'request' && err.response?.data?.roles) {
+        setFound((f) => ({ ...f, state: 'found', roles: err.response.data.roles }));
+        setErrors({ role: message });
+      } else setError(message);
     } finally {
       setSubmitting(false);
     }
@@ -166,14 +197,31 @@ export default function Onboarding() {
                             placeholder="e.g. strathmore-university" aria-describedby={errors.organizationCode ? 'org-code-error' : 'org-code-hint'}
                             aria-invalid={Boolean(errors.organizationCode)}
                             value={form.organizationCode} onChange={update('organizationCode')} />
-                          {errors.organizationCode
-                            ? <p id="org-code-error" role="alert" className="field-error">{errors.organizationCode}</p>
-                            : <p id="org-code-hint" className="field-hint">Your transport office can give you this code.</p>}
+                          {errors.organizationCode || found.state === 'notfound'
+                            ? <p id="org-code-error" role="alert" className="field-error">{errors.organizationCode || 'No active organisation uses that code.'}</p>
+                            : found.state === 'found'
+                              ? (
+                                <p id="org-code-hint" className="field-hint flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                                  <CircleCheck size={14} aria-hidden="true" /> {found.organization.name}
+                                </p>
+                              )
+                              : <p id="org-code-hint" className="field-hint">Your transport office can give you this code.</p>}
                         </div>
+                        {found.state === 'found' && found.roles.length > 0 && (
+                          <fieldset>
+                            <legend className="field-label">I'm joining as</legend>
+                            <ButtonSelect ariaLabel="I'm joining as" value={form.role}
+                              options={found.roles.map((r) => ({ value: r.role, label: r.label }))}
+                              onChange={(role) => { setForm({ ...form, role }); setErrors({ ...errors, role: '' }); }} />
+                            {errors.role
+                              ? <p role="alert" className="field-error">{errors.role}</p>
+                              : <p className="field-hint">An administrator approves your request and can change the role.</p>}
+                          </fieldset>
+                        )}
                         <div>
                           <label className="field-label" htmlFor="org-message">Message for the administrator <span className="font-normal text-muted-foreground">(optional)</span></label>
                           <textarea id="org-message" className="input-field" rows={3} maxLength={500}
-                            placeholder="e.g. I'm a second-year student on the Westlands route"
+                            placeholder={MESSAGE_HINTS[form.role] || MESSAGE_HINTS.STUDENT}
                             value={form.message} onChange={update('message')} />
                         </div>
                       </>

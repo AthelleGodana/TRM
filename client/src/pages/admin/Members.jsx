@@ -95,19 +95,22 @@ function People() {
             {requests.length > 0 && (
               <section className="glass-card p-5 border-amber-300 dark:border-amber-500/40" aria-labelledby="requests-title">
                 <h2 id="requests-title" className="section-title mb-1">Waiting for access ({requests.length})</h2>
-                <p className="text-sm text-muted-foreground mb-4">Choose a role to approve, or reject the request.</p>
+                <p className="text-sm text-muted-foreground mb-4">Check the role they asked for (you can change it), then approve or reject.</p>
                 <ul className="flex flex-col divide-y divide-border">
                   {requests.map((r) => (
                     <li key={r.id} className="py-4 first:pt-0 last:pb-0 text-sm">
                       <p className="font-medium text-foreground">{r.user.name}</p>
                       <p className="text-muted-foreground break-all">{r.user.email}</p>
+                      {r.requestedRole && (
+                        <p className="mt-1 text-foreground">Asked to join as <span className="badge-info">{labelFor(r.requestedRole)}</span></p>
+                      )}
                       {r.message && <p className="mt-1 text-muted-foreground italic">“{r.message}”</p>}
                       <div className="mt-3 flex flex-col gap-2">
                         <ButtonSelect ariaLabel={`Role to grant ${r.user.name}`} options={roleOptions} size="sm"
-                          value={approveRole[r.id] || ''} onChange={(role) => setApproveRole({ ...approveRole, [r.id]: role })} />
+                          value={approveRole[r.id] || r.requestedRole || ''} onChange={(role) => setApproveRole({ ...approveRole, [r.id]: role })} />
                         <div className="flex gap-2">
-                          <button type="button" disabled={!approveRole[r.id]} className="btn-primary flex-1"
-                            onClick={() => run(() => approveAccessRequest(r.id, approveRole[r.id]), `${r.user.name} can now sign in.`)}>
+                          <button type="button" disabled={!(approveRole[r.id] || r.requestedRole)} className="btn-primary flex-1"
+                            onClick={() => run(() => approveAccessRequest(r.id, approveRole[r.id] || r.requestedRole), `${r.user.name} can now sign in.`)}>
                             Approve<span className="sr-only"> {r.user.name}</span>
                           </button>
                           <button type="button" className="btn-secondary flex-1"

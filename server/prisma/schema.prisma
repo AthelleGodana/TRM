@@ -142,6 +142,9 @@ model AccessRequest {
   userId         Int
   user           User                @relation("AccessRequests", fields: [userId], references: [id], onDelete: Cascade)
   message        String?
+  // The role the requester asked for (passenger roles or driver); the
+  // approving admin can choose another.
+  requestedRole  MemberRole?
   status         AccessRequestStatus @default(PENDING)
   reviewedById   Int?
   reviewedBy     User?               @relation("AccessRequestsReviewed", fields: [reviewedById], references: [id], onDelete: SetNull)

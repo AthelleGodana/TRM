@@ -65,6 +65,15 @@ export function isRoleAllowed(profile, role) {
   return Boolean(PROFILE_ROLES[profile]?.[role]);
 }
 
+// Roles people may ask for themselves when requesting access; an admin
+// still approves (and can change) the role. Staff roles are only given by
+// an admin.
+export const SELF_REQUESTABLE_ROLES = ['STUDENT', 'PARENT', 'DRIVER'];
+
+export function requestableRoles(profile) {
+  return rolesForProfile(profile).filter((r) => SELF_REQUESTABLE_ROLES.includes(r.role));
+}
+
 export function rolesForProfile(profile) {
   return Object.entries(PROFILE_ROLES[profile] || {}).map(([role, label]) => ({ role, label }));
 }

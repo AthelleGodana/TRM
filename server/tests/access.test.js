@@ -16,8 +16,57 @@ beforeAll(async () => {
 afterAll(() => db.$disconnect());
 
 const signIn = (opts) => request(app).post('/api/auth/google').send({ credential: googleToken(opts) });
-const askAccess = (token, org) => request(app).post('/api/onboarding/access-requests')
-  .set('Authorization', `Bearer ${token}`).send({ organizationCode: org.slug });
+const passengerRole = (org) => ({ SCHOOL: 'PARENT', COMPANY: 'DRIVER' }[org.profile] || 'STUDENT');
+const askAccess = (token, org, role = passengerRole(org)) => request(app).post('/api/onboarding/access-requests')
+  .set('Authorization', `Bearer ${token}`).send({ organizationCode: org.slug, role });
+const lookup = (token, code) => request(app).get(`/api/onboarding/organizations/${code}`).set('Authorization', `Bearer ${token}`);
+
+describe('choosing a role when requesting access', () => {
+  it('offers the passenger role for the organisation type and Driver, never staff roles', async () => {
+    const uni = await createOrg({ profile: 'UNIVERSITY', name: 'Role Uni' });
+    const school = await createOrg({ profile: 'SCHOOL', name: 'Role School' });
+    const company = await createOrg({ profile: 'COMPANY', name: 'Role Co' });
+    const { body } = await signIn({ email: 'chooser@x.test' });
+    const roles = async (org) => (await lookup(body.onboardingToken, org.slug)).body.roles.map((r) => r.role);
+    expect(await roles(uni)).toEqual(['DRIVER', 'STUDENT']);
+    expect(await roles(school)).toEqual(['DRIVER', 'PARENT']);
+    expect(await roles(company)).toEqual(['DRIVER']);
+    expect((await lookup(body.onboardingToken, uni.slug)).body.organization).toEqual({ name: 'Role Uni', profile: 'UNIVERSITY' });
+    expect((await lookup(body.onboardingToken, 'no-such-code')).status).toBe(404);
+    expect((await request(app).get(`/api/onboarding/organizations/${uni.slug}`)).status).toBe(401);
+  });
+
+  it('refuses a missing role, a staff role, or one the organisation does not have', async () => {
+    const school = await createOrg({ profile: 'SCHOOL' });
+    const { body } = await signIn({ email: 'climber@x.test' });
+    for (const role of [null, 'ORG_ADMIN', 'FLEET_MANAGER', 'STUDENT']) {
+      const res = await askAccess(body.onboardingToken, school, role);
+      expect(res.status, String(role)).toBe(400);
+    }
+    expect(await db.accessRequest.count({ where: { organizationId: school.id } })).toBe(0);
+  });
+
+  it('approves with the requested role unless the admin picks another', async () => {
+    const uni = await createOrg({ profile: 'UNIVERSITY' });
+    const admin = await createMember(uni, 'ORG_ADMIN');
+    const asDriver = (await signIn({ sub: nextSub(), email: 'wants-driver@x.test' })).body;
+    const asStudent = (await signIn({ sub: nextSub(), email: 'wants-student@x.test' })).body;
+    expect((await askAccess(asDriver.onboardingToken, uni, 'DRIVER')).status).toBe(201);
+    expect((await askAccess(asStudent.onboardingToken, uni, 'STUDENT')).status).toBe(201);
+
+    const list = (await request(app).get('/api/org/access-requests').set('Authorization', bearer(admin))).body.requests;
+    const byEmail = Object.fromEntries(list.map((r) => [r.user.email, r]));
+    expect(byEmail['wants-driver@x.test'].requestedRole).toBe('DRIVER');
+
+    const approve = (id, body = {}) => request(app).post(`/api/org/access-requests/${id}/approve`).set('Authorization', bearer(admin)).send(body);
+    expect((await approve(byEmail['wants-driver@x.test'].id)).status).toBe(200);
+    expect((await approve(byEmail['wants-student@x.test'].id, { role: 'FLEET_MANAGER' })).status).toBe(200);
+
+    const roleOf = async (email) => (await db.membership.findFirst({ where: { organizationId: uni.id, user: { email } } })).role;
+    expect(await roleOf('wants-driver@x.test')).toBe('DRIVER');
+    expect(await roleOf('wants-student@x.test')).toBe('FLEET_MANAGER');
+  });
+});
 const bulk = (admin, rows) => request(app).post('/api/org/invitations/bulk').set('Authorization', bearer(admin)).send({ rows });
 
 describe('access request status on sign-in', () => {
