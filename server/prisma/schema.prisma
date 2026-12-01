@@ -96,6 +96,7 @@ model Organization {
   documents            Document[]
   rideBookings         RideBooking[]
   rideExceptions       RideException[]
+  tripRuns             TripRun[]
 }
 
 model Membership {
@@ -288,6 +289,7 @@ model Driver {
   assignments VehicleAssignment[]
   defects     DefectReport[]
   documents   Document[]
+  tripRuns    TripRun[]
 
   createdAt DateTime @default(now())
 
@@ -315,6 +317,7 @@ model Route {
   buses        Bus[]
   students     Student[]
   slots        PickupSlot[]
+  tripRuns     TripRun[]
 
   createdAt DateTime @default(now())
 
@@ -411,6 +414,7 @@ model Bus {
   vehicleLogs   VehicleLog[]
   tripRosters   TripRoster[]
   slots         PickupSlot[]
+  tripRuns      TripRun[]
 
   createdAt DateTime @default(now())
 
@@ -450,6 +454,7 @@ model PickupSlot {
   isActive          Boolean       @default(true)
 
   bookings       TripRoster[]
+  tripRuns       TripRun[]
   rideBookings   RideBooking[]
   rideExceptions RideException[]
 
@@ -939,4 +944,39 @@ model RideException {
   @@unique([studentId, date, direction])
   @@index([organizationId, date])
   @@index([organizationId, slotId, date])
+}
+
+// ── Punctuality ──────────────────────────────────────────────────────────
+
+enum TripRunStatus {
+  COMPLETED
+  CANCELLED
+}
+
+// One operated run of a route on one day: when it was due to start and
+// arrive, and when it actually did. On-time performance (OTP) is computed
+// from these rows: a run is on time when it arrives no more than the grace
+// period (5 minutes) after its scheduled arrival.
+model TripRun {
+  id               Int           @id @default(autoincrement())
+  organizationId   Int           @default(dbgenerated("(NULLIF(current_setting(app.current_org, true), ))::integer"))
+  organization     Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  routeId          Int
+  route            Route         @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  slotId           Int?
+  slot             PickupSlot?   @relation(fields: [slotId], references: [id], onDelete: SetNull)
+  busId            Int?
+  bus              Bus?          @relation(fields: [busId], references: [id], onDelete: SetNull)
+  driverId         Int?
+  driver           Driver?       @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  direction        RideDirection @default(PICKUP)
+  status           TripRunStatus @default(COMPLETED)
+  scheduledStart   DateTime
+  actualStart      DateTime?
+  scheduledArrival DateTime
+  actualArrival    DateTime?
+  createdAt        DateTime      @default(now())
+
+  @@index([organizationId, scheduledStart])
+  @@index([organizationId, routeId, scheduledStart])
 }

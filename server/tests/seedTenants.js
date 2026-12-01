@@ -72,10 +72,18 @@ export async function seedTenant(marker, orgOverrides = {}) {
   const document = await db.document.create({
     data: { organizationId: org.id, entityType: 'VEHICLE', busId: bus.id, kind: 'INSURANCE', number: `DOC ${marker}` },
   });
+  const now = Date.now();
+  const tripRun = await db.tripRun.create({
+    data: {
+      organizationId: org.id, routeId: route.id, slotId: slot.id, busId: bus.id, driverId: driver.profile.id,
+      scheduledStart: new Date(now - 3600e3), actualStart: new Date(now - 3540e3),
+      scheduledArrival: new Date(now - 1800e3), actualArrival: new Date(now - 1500e3),
+    },
+  });
 
   return {
     org, admin, officer, driver, student, route, point, bus, slot, invitation, accessRequest,
-    schedule, service, defect, document,
+    schedule, service, defect, document, tripRun,
   };
 }
 
@@ -90,14 +98,14 @@ export async function snapshotTenant(organizationId) {
     db.payment.findMany(where), db.membership.findMany(where),
     db.invitation.findMany(where), db.accessRequest.findMany(where),
   ]);
-  const [assignments, schedules, services, defects, documents, rideBookings, rideExceptions] = await Promise.all([
+  const [assignments, schedules, services, defects, documents, rideBookings, rideExceptions, tripRuns] = await Promise.all([
     db.vehicleAssignment.findMany(where), db.maintenanceSchedule.findMany(where), db.serviceRecord.findMany(where),
     db.defectReport.findMany(where), db.document.findMany(where), db.rideBooking.findMany(where),
-    db.rideException.findMany(where),
+    db.rideException.findMany(where), db.tripRun.findMany(where),
   ]);
   return JSON.parse(JSON.stringify({
     students, drivers, routes, points, buses, slots, rosters, logs, gps, payments, memberships,
     invitations, accessRequests,
-    assignments, schedules, services, defects, documents, rideBookings, rideExceptions,
+    assignments, schedules, services, defects, documents, rideBookings, rideExceptions, tripRuns,
   }));
 }

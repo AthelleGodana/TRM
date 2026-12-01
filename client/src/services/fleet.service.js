@@ -62,3 +62,4 @@ export async function openDocumentFile(id, { driver = false, fileName = 'documen
 
 // ── Overview ──────────────────────────────────────────────────────────────
 export const getFleetOverview = () => api.get('/admin/fleet/overview').then(data);
+export const getOperationsAnalytics = () => api.get('/admin/analytics/operations').then(data);

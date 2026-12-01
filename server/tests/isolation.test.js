@@ -206,7 +206,7 @@ describe('enforcement layers', () => {
 
     it.each([
       'VehicleAssignment', 'MaintenanceSchedule', 'ServiceRecord', 'DefectReport', 'Document',
-      'RideBooking', 'RideException',
+      'RideBooking', 'RideException', 'TripRun',
     ])('isolates fleet and ride table %s', async (table) => {
       expect(await raw.$queryRawUnsafe(`SELECT id FROM "${table}"`)).toEqual([]);
       const rows = await asOrg(A.org.id, () => raw.$queryRawUnsafe(`SELECT "organizationId" FROM "${table}"`));
@@ -216,6 +216,15 @@ describe('enforcement layers', () => {
     it('rejects fleet records pointing at another organisation\'s vehicle', async () => {
       await expect(db.defectReport.create({
         data: { organizationId: A.org.id, busId: B.bus.id, description: 'cross' },
+      })).rejects.toMatchObject({ code: 'P2003' });
+    });
+
+    it('rejects a trip run pointing at another organisation\'s vehicle', async () => {
+      await expect(db.tripRun.create({
+        data: {
+          organizationId: A.org.id, routeId: A.route.id, busId: B.bus.id,
+          scheduledStart: new Date(), scheduledArrival: new Date(),
+        },
       })).rejects.toMatchObject({ code: 'P2003' });
     });
 
