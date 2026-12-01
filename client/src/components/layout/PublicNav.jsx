@@ -2,12 +2,12 @@ import { Link } from 'react-router-dom';
 import { BusFront } from 'lucide-react';
 import ThemeToggle from '../common/ThemeToggle';
 
-// Wordmark for the public pages: green bus mark and spaced lettering.
+// Wordmark for the public pages: bus mark and spaced lettering in the primary blue.
 export function PublicLogo() {
   return (
     <span className="flex items-center gap-2.5">
-      <BusFront size={24} strokeWidth={2.25} className="shrink-0 text-green-600 dark:text-green-500" aria-hidden="true" />
-      <span className="text-base sm:text-lg font-semibold tracking-[0.12em] sm:tracking-[0.25em] text-green-700 dark:text-green-500">
+      <BusFront size={24} strokeWidth={2.25} className="shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+      <span className="text-base sm:text-lg font-semibold tracking-[0.12em] sm:tracking-[0.25em] text-primary-700 dark:text-primary-400">
         TRANSTRACK
       </span>
     </span>

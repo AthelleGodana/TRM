@@ -107,23 +107,23 @@
   .legal-prose p { @apply mt-2; }
   .legal-prose ul { @apply mt-2 list-disc pl-5 space-y-1; }
   .legal-prose strong { @apply text-foreground font-semibold; }
-  .legal-prose a { @apply text-green-700 dark:text-green-400 font-semibold underline underline-offset-2; }
+  .legal-prose a { @apply text-primary-700 dark:text-primary-300 font-semibold underline underline-offset-2; }
 
-  /* Public pages (home, privacy, terms): near-black / near-white with green. */
-  .public-page { @apply bg-slate-50 text-slate-900 dark:bg-[#07090a] dark:text-white; }
+  /* Public pages (home, privacy, terms): app background with the primary blue. */
+  .public-page { @apply bg-background text-foreground; }
   .public-btn {
-    @apply inline-flex items-center justify-center rounded-full bg-green-600 text-white text-sm font-extrabold
-           uppercase tracking-[0.12em] transition-colors duration-200 hover:bg-green-700
-           focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-500;
+    @apply inline-flex items-center justify-center rounded-full bg-primary-600 text-white text-sm font-extrabold
+           uppercase tracking-[0.12em] transition-colors duration-200 hover:bg-primary-700
+           focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500;
   }
   .public-btn-outline {
     @apply inline-flex items-center justify-center rounded-full border-2 border-slate-900/15 bg-white/60 text-slate-900
            text-sm font-extrabold uppercase tracking-[0.12em] transition-colors duration-200 hover:bg-white
            dark:border-white/25 dark:bg-white/5 dark:text-white dark:hover:bg-white/10
-           focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-500;
+           focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500;
   }
   .public-link {
-    @apply rounded text-slate-700 hover:text-green-700 dark:text-slate-200 dark:hover:text-green-400 transition-colors;
+    @apply rounded text-slate-700 hover:text-primary-700 dark:text-slate-200 dark:hover:text-primary-300 transition-colors;
   }
 
   .page { @apply mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8; }
