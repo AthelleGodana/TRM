@@ -232,7 +232,7 @@ describe('onboarding', () => {
     const first = await signIn({ sub, email: 'driver-wannabe@x.test' });
     const asked = await request(app).post('/api/onboarding/access-requests')
       .set('Authorization', `Bearer ${first.body.onboardingToken}`)
-      .send({ organizationCode: org.slug, message: 'I drive bus 4' });
+      .send({ organizationCode: org.slug, role: 'DRIVER', message: 'I drive bus 4' });
     expect(asked.status).toBe(201);
 
     const list = await request(app).get('/api/org/access-requests').set('Authorization', bearer(admin));

@@ -245,11 +245,14 @@ export const listAccessRequests = asyncHandler(async (req, res) => {
   res.json({ requests });
 });
 
+// POST /org/access-requests/:id/approve — { role? }. Uses the role the
+// requester asked for unless the admin chooses another.
 export const approveAccessRequest = asyncHandler(async (req, res) => {
-  const role = requireAllowedRole(req, res);
-  if (!role) return;
   const request = await prisma.accessRequest.findFirst({ where: { id: Number(req.params.id) || 0, status: 'PENDING' } });
   if (!request) return res.status(404).json({ error: 'Request not found.' });
+  if (req.body?.role == null && request.requestedRole) req.body = { ...req.body, role: request.requestedRole };
+  const role = requireAllowedRole(req, res);
+  if (!role) return;
 
   await addMember({ organizationId: req.org.id, userId: request.userId, role });
   await prisma.accessRequest.update({
