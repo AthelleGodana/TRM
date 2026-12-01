@@ -17,7 +17,7 @@
     "db:deploy": "prisma migrate deploy && node scripts/setup-db-roles.js"
   },
   "dependencies": {
-    "@prisma/client": "^5.10.0",
+    "@prisma/client": "^7.10.1",
     "bcryptjs": "^2.4.3",
     "compression": "^1.7.5",
     "cookie-parser": "^1.4.7",
