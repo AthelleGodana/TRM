@@ -4,7 +4,7 @@ import { STAFF_ROLES } from '../config/roles.js';
 import {
   listRoutesAdmin, listStudents, removeStudents, removeDrivers, listAllPayments, assignStudentRoute,
 } from '../controllers/admin.controller.js';
-import { getBillingOverview } from '../controllers/analytics.controller.js';
+import { getBillingOverview, getOperationsAnalytics } from '../controllers/analytics.controller.js';
 import {
   createRoute, updateRoute, previewRoute, optimiseRoute, searchPlaces,
 } from '../controllers/route.controller.js';
@@ -108,6 +108,7 @@ router.delete('/pupils/:id/guardians/:userId', passengers, unlinkGuardian);
 router.get('/payments', studentBilling, orgAdminOnly, listAllPayments);
 router.get('/billing/overview', studentBilling, orgAdminOnly, getBillingOverview);
 router.get('/fleet/overview', getFleetOverview);
+router.get('/analytics/operations', getOperationsAnalytics);
 
 // ── Vehicle logs & safety checklist ───────────────────────────────────────
 router.post('/vehicles/logs', addVehicleLog);

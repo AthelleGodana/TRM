@@ -22,6 +22,15 @@
     --c-danger: 220 38 38;      /* #DC2626 */
     --c-gray-400: 91 107 128;   /* #5B6B80: 4.9:1 even on the muted surface */
     --c-gray-500: 71 85 105;    /* #475569 */
+    /* Chart series, in fixed order (validated for colour-vision deficiency
+       with the dataviz palette checker, light and dark sets separately).
+       Slots 2-5 are under 3:1 on white, so every chart has a table view. */
+    --viz-1: #257de0;
+    --viz-2: #f47230;
+    --viz-3: #00b894;
+    --viz-4: #f2a600;
+    --viz-5: #ee7fac;
+    --viz-target: #475569;
   }
   .dark {
     color-scheme: dark;
@@ -39,6 +48,13 @@
     --c-danger: 248 113 113;    /* #F87171 */
     --c-gray-400: 148 163 184;  /* #94A3B8 */
     --c-gray-500: 148 163 184;
+    /* Validated against the dark card (#111827): all clear 3:1. */
+    --viz-1: #338ced;
+    --viz-2: #e76624;
+    --viz-3: #00a888;
+    --viz-4: #d28e05;
+    --viz-5: #e24d8b;
+    --viz-target: #94a3b8;
   }
 
   html {

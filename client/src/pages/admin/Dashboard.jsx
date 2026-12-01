@@ -1,4 +1,4 @@
-import { lazy, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, Routes, Route } from 'react-router-dom';
 import {
   Activity, ArrowRight, Bus, ChevronRight, FileWarning, Gauge, GraduationCap, IdCard, TriangleAlert, UserPlus, Wrench,
@@ -12,6 +12,8 @@ import { VEHICLE_STATUS, formatDate } from '../../config/fleet';
 import { getFleetOverview } from '../../services/fleet.service';
 import { plural } from '../../utils/format';
 import NotFound from '../NotFound';
+
+const OverviewCharts = lazy(() => import('./OverviewCharts'));
 
 // Each section loads on first visit (maps, charts and forms stay out of the
 // overview's download).
@@ -216,8 +218,15 @@ function Overview({ waiting }) {
         )}
       </section>
 
+      <section className="mt-5" aria-labelledby="performance-title">
+        <h2 id="performance-title" className="section-title mb-3">Performance</h2>
+        <Suspense fallback={<div className="glass-card p-5"><div className="skeleton h-72" aria-hidden="true" /></div>}>
+          <OverviewCharts />
+        </Suspense>
+      </section>
+
       <div className="grid lg:grid-cols-5 gap-5 mt-5">
-        <section className="glass-card p-5 lg:col-span-3" aria-labelledby="attention-title">
+        <section className="glass-card p-5 lg:col-span-3 min-w-0" aria-labelledby="attention-title">
           <div className="flex items-center justify-between gap-3 mb-3">
             <h2 id="attention-title" className="section-title">Needs attention</h2>
             {data && attentionCount > 0 && <span className="badge-danger tabular-nums">{attentionCount}</span>}
@@ -225,7 +234,7 @@ function Overview({ waiting }) {
           {data ? <NeedsAttention items={data.attention} /> : <div className="skeleton h-32" aria-hidden="true" />}
         </section>
 
-        <div className="lg:col-span-2 flex flex-col gap-5">
+        <div className="lg:col-span-2 flex flex-col gap-5 min-w-0">
           <section className="glass-card p-5" aria-labelledby="status-title">
             <div className="flex items-center justify-between gap-3 mb-4">
               <h2 id="status-title" className="section-title">Fleet status</h2>
