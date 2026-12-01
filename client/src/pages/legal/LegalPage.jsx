@@ -1,30 +1,28 @@
 import { Link } from 'react-router-dom';
-import Brand from '../../components/layout/Brand';
-import ThemeToggle from '../../components/common/ThemeToggle';
-import LegalLinks from '../../components/legal/LegalLinks';
+import PublicNav from '../../components/layout/PublicNav';
 import { usePageTitle } from '../../hooks/usePageTitle';
 
-// Shared layout for the public legal pages.
+// Shared layout for the public legal pages, styled like the home page.
 export default function LegalPage({ title, updated, children }) {
   usePageTitle(title);
   return (
-    <div className="min-h-dvh flex flex-col bg-background">
-      <header className="flex items-center justify-between px-4 sm:px-6 h-16">
-        <Link to="/" aria-label="Transtrack Kenya home" className="rounded-lg"><Brand /></Link>
-        <ThemeToggle />
-      </header>
-      <main id="main" className="flex-1 px-4 pb-12">
-        <article className="mx-auto max-w-2xl glass-card p-6 sm:p-8 legal-prose">
-          <h1 className="page-title">{title}</h1>
-          <p className="text-sm text-muted-foreground mt-1">Last updated {updated}</p>
-          <p className="mt-4 text-sm rounded-lg px-3.5 py-2.5 bg-amber-50 text-amber-900 border border-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:border-amber-500/30">
-            Draft for review: have your legal adviser check this page before you go live.
-          </p>
+    <div className="public-page min-h-dvh flex flex-col">
+      <PublicNav />
+      <main id="main" className="flex-1 px-4 pt-32 pb-16">
+        <article className="mx-auto max-w-3xl rounded-3xl border border-slate-900/10 bg-white p-6 sm:p-10
+                            dark:border-white/10 dark:bg-white/[0.03] legal-prose">
+          <h1 className="font-extrabold uppercase tracking-tighter text-3xl sm:text-4xl text-slate-900 dark:text-white">{title}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">Last updated {updated}</p>
           {children}
         </article>
       </main>
-      <footer className="border-t border-border px-4 py-6 text-sm text-muted-foreground">
-        <LegalLinks className="mx-auto max-w-2xl" />
+      <footer className="px-4 pb-8">
+        <nav aria-label="Legal" className="mx-auto max-w-3xl flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-bold uppercase tracking-[0.12em]">
+          <Link to="/" className="public-link">Home</Link>
+          <Link to="/privacy" className="public-link">Privacy policy</Link>
+          <Link to="/terms" className="public-link">Terms of service</Link>
+          <span className="ml-auto font-medium normal-case tracking-normal text-slate-500">© {new Date().getFullYear()} Transtrack Kenya</span>
+        </nav>
       </footer>
     </div>
   );
