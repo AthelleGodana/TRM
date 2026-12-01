@@ -228,7 +228,7 @@ The whole stack (PostgreSQL, API, AI stub) runs with Docker Compose on one small
    }
    ```
 
-   Alternatively, put the domain on Cloudflare's free plan (DNS, TLS, caching) in front of the VPS.
+   Alternatively, use a Cloudflare Tunnel instead of Caddy (see [Hosting on Cloudflare](#hosting-on-cloudflare)); then ports 80 and 443 can stay closed too.
 4. **Backups:** add a nightly cron job, and copy the files off the server (for example to another machine or free object-storage credit):
 
    ```bash
@@ -236,6 +236,37 @@ The whole stack (PostgreSQL, API, AI stub) runs with Docker Compose on one small
    ```
 
 5. **Keep it small:** GPS points are the fastest-growing table. `GPS_RETENTION_DAYS` (default 90) deletes older points daily; set it to `0` to keep everything.
+
+### Hosting on Cloudflare
+
+The stack runs on your server as above. A [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/) publishes it on your domain. `cloudflared` runs as one more container and dials out to Cloudflare, so the server needs no inbound ports except SSH, no public IP and no certificates. Cloudflare supplies TLS, DDoS protection and the WAF. It works on the free plan.
+
+#### Quick path: Oracle Cloud Always Free + `deploy/server-setup.sh`
+
+An Oracle Cloud **Always Free** Ampere (ARM) VM runs the whole stack at no cost. Every image builds on ARM.
+
+1. Create a Compute instance: image **Canonical Ubuntu 24.04**, shape **VM.Standard.A1.Flex** (2 OCPU / 12 GB is plenty). Download the SSH key it generates. Leave the default security list as it is: only port 22 comes in, and the tunnel connects outward. Don't enable `ufw`, because it conflicts with Oracle's own iptables rules.
+2. Copy [deploy/server-setup.sh](deploy/server-setup.sh) to the VM and run `sudo bash server-setup.sh`. It installs Docker and git, then prints a GitHub **deploy key**. Add the key under the repository's **Settings → Deploy keys**, read-only.
+3. Copy your production settings to `/opt/transtrack/.env` (see `.env.example`; the tunnel token, `NODE_ENV=production` and `CLIENT_URL` are required), then run the script again. It clones the repo into `/opt/transtrack`, starts the stack with the tunnel, and installs a nightly `pg_dump` cron job (`/var/backups`, 14 days).
+
+To deploy new code later, run `sudo bash /opt/transtrack/deploy/server-setup.sh` again. It pulls and rebuilds.
+
+#### Manual steps
+
+1. **Create the tunnel:** in the Cloudflare dashboard go to **Zero Trust → Networks → Tunnels → Create a tunnel** and choose **Cloudflared**. Name it (for example `transtrack`), pick **Docker** as the environment, and copy the token from the `docker run` command shown.
+2. **Public hostname:** on the tunnel's **Public hostnames** tab add `app.your-domain.co.ke` with service **HTTP** and URL `web:8080`. Cloudflare creates the DNS record. Point only at `web`: it serves the app and proxies `/api` and `/socket.io` on one origin, which the `SameSite=Strict` refresh cookie needs. WebSockets pass through tunnels with no extra settings.
+3. **Configure `.env`:** set `CLOUDFLARE_TUNNEL_TOKEN`, `NODE_ENV=production`, `CLIENT_URL=https://app.your-domain.co.ke` and `COOKIE_SECURE=true`. If you use M-Pesa, set `MPESA_CALLBACK_URL` on the same domain.
+4. **Google sign-in:** add `https://app.your-domain.co.ke` to the OAuth client's **Authorized JavaScript origins** (see [Creating the Google OAuth client](#creating-the-google-oauth-client)).
+5. **Start:**
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.cloudflare.yml up -d --build
+   ```
+
+   The tunnel shows **Healthy** in the dashboard once `cloudflared` connects. To check from the server, run `docker compose -f docker-compose.yml -f docker-compose.cloudflare.yml logs cloudflared`.
+6. **Zone settings** (domain → **Speed / Scrape Shield**): keep **Rocket Loader** and **Email Address Obfuscation** off. Both inject scripts that the strict Content-Security-Policy blocks. Cloudflare's default caching already follows the app's own `Cache-Control` headers: hashed `/assets` are cached, while `index.html`, the service worker and `/api` are not.
+
+The server's firewall can now allow only SSH (`ufw allow OpenSSH && ufw enable`).
 
 **Map tiles:** the live map uses the public OpenStreetMap tile servers. Their [usage policy](https://operations.osmfoundation.org/policies/tiles/) suits light use. If many people track buses at once, switch the `TileLayer` URL in `client/src/components/map/LiveMap.jsx` to a provider's free tier (for example MapTiler or Stadia Maps).
 

@@ -1,0 +1,22 @@
+# Production override: publishes the web app through a Cloudflare Tunnel.
+# cloudflared makes an outbound connection to Cloudflare, so the server
+# needs no open ports 80/443 and no TLS certificates of its own.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.cloudflare.yml up -d --build
+#
+# Set CLOUDFLARE_TUNNEL_TOKEN in .env, and in the Cloudflare dashboard point
+# the tunnel's public hostname at http://web:8080 (see README: "Hosting on
+# Cloudflare").
+services:
+  cloudflared:
+    # Pinned; bump deliberately (https://github.com/cloudflare/cloudflared/releases).
+    image: cloudflare/cloudflared:2026.11.2
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on:
+      web:
+        condition: service_healthy
+    # Only needs to reach `web`; not on ai-internal, no published ports.
+    networks: [default]
