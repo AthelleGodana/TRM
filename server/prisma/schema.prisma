@@ -965,7 +965,9 @@ enum TripRunStatus {
 }
 
 // One operated run of a route on one day: when it was due to start and
-// arrive, and when it actually did. On-time performance (OTP) is computed
+// arrive, and when it actually did. Drivers record actualStart ("Start run")
+// and actualArrival ("Arrived"); a run with a start but no arrival is in
+// progress and is not counted in OTP yet. On-time performance (OTP) is computed
 // from these rows: a run is on time when it arrives no more than the grace
 // period (5 minutes) after its scheduled arrival.
 model TripRun {
@@ -988,6 +990,8 @@ model TripRun {
   actualArrival    DateTime?
   createdAt        DateTime      @default(now())
 
+  // A run is recorded at most once per day.
+  @@unique([slotId, scheduledStart])
   @@index([organizationId, scheduledStart])
   @@index([organizationId, routeId, scheduledStart])
 }

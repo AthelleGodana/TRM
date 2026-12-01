@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ChevronRight, Clock, FileWarning, Map, MonitorSmartphone, Siren, TriangleAlert, Users, Wifi, WifiOff,
+  ChevronRight, CircleAlert, CircleCheck, Clock, FileWarning, Flag, Map, MonitorSmartphone, Play, Siren, TriangleAlert, Users, Wifi, WifiOff,
 } from 'lucide-react';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
@@ -9,10 +9,10 @@ import ButtonSelect from '../../components/common/ButtonSelect';
 import { useToast } from '../../context/ToastContext';
 import { useNow } from '../../hooks/useNow';
 import { DOCUMENT_KINDS, VEHICLE_STATUS, apiError } from '../../config/fleet';
-import { getMe, getMyVehicle, getTodayRuns } from '../../services/driver.service';
+import { arriveRun, getMe, getMyVehicle, getTodayRuns, startRun } from '../../services/driver.service';
 import { setBusStatus } from '../../services/vehicle.service';
 import { timeAgo, todayAt } from '../../utils/geo';
-import { plural } from '../../utils/format';
+import { formatTime, plural } from '../../utils/format';
 import { useDriver } from './DriverContext';
 
 const GPS_PROBLEMS = {
@@ -108,6 +108,61 @@ function ExpiryBanner({ me, vehicle }) {
   );
 }
 
+// One of today's runs: when it leaves and is due, a link to its map, and the
+// Start run / Arrived button that records it for on-time performance.
+function RunCard({ run, isNext, busy, onStart, onArrive }) {
+  const trip = run.trip;
+  const status = trip?.status || 'NOT_STARTED';
+  let result = '';
+  if (status === 'ARRIVED') {
+    if (trip.lateMinutes <= 0) result = 'on time';
+    else if (trip.onTime) result = `${trip.lateMinutes} min late, within the 5-minute grace`;
+    else result = `${trip.lateMinutes} min late`;
+  }
+  return (
+    <li className="p-4 flex flex-col gap-3">
+      <Link to={`/driver/map?run=${run.id}`} className="flex items-center gap-3 -m-1 p-1 rounded-lg hover:bg-muted transition-colors">
+        <span className="text-xl font-bold tabular-nums text-foreground w-16">{run.time}</span>
+        <span className="flex-1 min-w-0">
+          <span className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-foreground">{run.label}</span>
+            {isNext && status === 'NOT_STARTED' && <span className="badge-info">Next</span>}
+            {status === 'IN_PROGRESS' && <span className="badge-warning">In progress</span>}
+          </span>
+          <span className="block text-xs text-muted-foreground">
+            {run.direction === 'PICKUP' ? 'Pickup' : 'Drop-off'} · due {run.arrivalTime} · {plural(run.stops.length, 'stop')} · {plural(run.passengers, 'passenger')}
+          </span>
+        </span>
+        <Map size={18} className="text-muted-foreground" aria-hidden="true" />
+        <ChevronRight size={18} className="text-muted-foreground shrink-0" aria-hidden="true" />
+      </Link>
+
+      {status === 'NOT_STARTED' && (
+        <button type="button" className="btn-primary min-h-12 text-base" disabled={busy} onClick={() => onStart(run)}>
+          <Play size={18} aria-hidden="true" /> {busy ? 'Starting…' : 'Start run'}
+        </button>
+      )}
+      {status === 'IN_PROGRESS' && (
+        <div className="flex flex-col gap-1.5">
+          <button type="button" className="btn min-h-12 text-base bg-emerald-600 text-white hover:bg-emerald-700 active:bg-emerald-800"
+            disabled={busy} onClick={() => onArrive(run)}>
+            <Flag size={18} aria-hidden="true" /> {busy ? 'Saving…' : 'Arrived'}
+          </button>
+          <p className="text-xs text-muted-foreground text-center">
+            Started at {formatTime(trip.actualStart)}. Tap Arrived at {run.direction === 'PICKUP' ? 'the campus' : 'the last stop'}.
+          </p>
+        </div>
+      )}
+      {status === 'ARRIVED' && (
+        <p className={`flex items-center gap-2 text-sm font-medium ${trip.onTime ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+          {trip.onTime ? <CircleCheck size={18} aria-hidden="true" /> : <CircleAlert size={18} aria-hidden="true" />}
+          Arrived {formatTime(trip.actualArrival)} · {result}
+        </p>
+      )}
+    </li>
+  );
+}
+
 export default function DriveHome() {
   const { toast } = useToast();
   const {
@@ -117,6 +172,7 @@ export default function DriveHome() {
   const [runs, setRuns] = useState(null);
   const [me, setMe] = useState(null);
   const [vehicle, setVehicle] = useState(null);
+  const [busyRun, setBusyRun] = useState(null);
 
   useEffect(() => {
     if (!bus) return;
@@ -133,6 +189,25 @@ export default function DriveHome() {
     } catch (err) {
       setBus({ ...bus, status: prev });
       toast.error(apiError(err, 'Could not update the status.'));
+    }
+  };
+
+  // Records Start run / Arrived, then shows the run's new state and the
+  // vehicle status the server set (on a trip / available).
+  const recordRun = async (run, action) => {
+    setBusyRun(run.id);
+    try {
+      const { trip } = await (action === 'start' ? startRun(run.id) : arriveRun(run.id));
+      setRuns((list) => list.map((r) => (r.id === run.id ? { ...r, trip } : r)));
+      if (action === 'start' && bus.status === 'OPERATIONAL') setBus({ ...bus, status: 'IN_SERVICE' });
+      if (action === 'arrive' && bus.status === 'IN_SERVICE') setBus({ ...bus, status: 'OPERATIONAL' });
+      toast.success(action === 'start' ? `${run.label} started.` : `${run.label} finished.`);
+    } catch (err) {
+      const current = err.response?.data?.trip;
+      if (current) setRuns((list) => list.map((r) => (r.id === run.id ? { ...r, trip: current } : r)));
+      toast.error(apiError(err, action === 'start' ? 'Could not start the run.' : 'Could not record the arrival.'));
+    } finally {
+      setBusyRun(null);
     }
   };
 
@@ -192,22 +267,8 @@ export default function DriveHome() {
             ) : (
               <ul className="glass-card divide-y divide-border overflow-hidden">
                 {runs.map((r) => (
-                  <li key={r.id}>
-                    <Link to={`/driver/map?run=${r.id}`} className="flex items-center gap-3 px-4 py-3 min-h-16 hover:bg-muted transition-colors">
-                      <span className="text-xl font-bold tabular-nums text-foreground w-16">{r.time}</span>
-                      <span className="flex-1 min-w-0">
-                        <span className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-foreground">{r.label}</span>
-                          {nextRun?.id === r.id && <span className="badge-info">Next</span>}
-                        </span>
-                        <span className="block text-xs text-muted-foreground">
-                          {r.direction === 'PICKUP' ? 'Pickup' : 'Drop-off'} · {plural(r.stops.length, 'stop')} · {plural(r.passengers, 'passenger')}
-                        </span>
-                      </span>
-                      <Map size={18} className="text-muted-foreground" aria-hidden="true" />
-                      <ChevronRight size={18} className="text-muted-foreground shrink-0" aria-hidden="true" />
-                    </Link>
-                  </li>
+                  <RunCard key={r.id} run={r} isNext={nextRun?.id === r.id} busy={busyRun === r.id}
+                    onStart={(run) => recordRun(run, 'start')} onArrive={(run) => recordRun(run, 'arrive')} />
                 ))}
               </ul>
             )}

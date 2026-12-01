@@ -8,6 +8,7 @@ import {
   daysUntil, expiryStatus, idParam, optEnum, optInt, optString, scheduleStatus,
 } from '../services/fleet.js';
 import { alertStaff } from '../socket/emitter.js';
+import { EARLIEST_START_MINUTES, presentTrip, runSchedule } from '../services/tripRuns.js';
 
 // Endpoints for the signed-in driver: their route, today's runs and
 // passengers, their vehicle and documents, and defect / odometer reports.
@@ -59,6 +60,7 @@ export const getTodayRuns = asyncHandler(async (req, res) => {
   const day = localDateString();
   const ctx = await loadRouteRides(prisma, bus.routeId, day, day);
   const mine = ctx.slots.filter((s) => runsOn(s, day) && (s.busId === bus.id || s.busId == null));
+  const trips = await todaysTrips(mine.map((s) => s.id), day);
   res.json({
     date: day,
     route: {
@@ -75,6 +77,8 @@ export const getTodayRuns = asyncHandler(async (req, res) => {
         direction: slot.direction,
         time: slot.time,
         passengers: riders.length,
+        arrivalTime: runSchedule(ctx.route, slot, day, dwell()).arrivalTime,
+        trip: presentTrip(trips.get(slot.id)),
         stops: stopTimes(ctx.route, slot, dwell()).map((s) => ({
           ...s,
           riders: riders.filter((r) => r.pickupPointId === s.pickupPointId).length,
@@ -82,6 +86,88 @@ export const getTodayRuns = asyncHandler(async (req, res) => {
       };
     }),
   });
+});
+
+// Today's recorded runs for these slots, by slot id.
+async function todaysTrips(slotIds, day) {
+  if (!slotIds.length) return new Map();
+  const from = new Date(`${day}T00:00:00+03:00`);
+  const to = new Date(from.getTime() + 24 * 3600 * 1000);
+  const rows = await prisma.tripRun.findMany({
+    where: { slotId: { in: slotIds }, scheduledStart: { gte: from, lt: to } },
+  });
+  return new Map(rows.map((r) => [r.slotId, r]));
+}
+
+// The driver's vehicle and one of today's runs for it, or an error reply.
+async function myRunToday(req, res) {
+  const driver = await myDriver(req);
+  const bus = driver && await prisma.bus.findFirst({ where: { driverId: driver.id } });
+  if (!bus) { res.status(404).json({ error: 'No vehicle assigned to you yet.' }); return null; }
+  const slotId = idParam(req.params.slotId);
+  const day = localDateString();
+  const ctx = slotId && bus.routeId ? await loadRouteRides(prisma, bus.routeId, day, day) : null;
+  const slot = ctx?.slotsById.get(slotId);
+  if (!slot || !(slot.busId === bus.id || slot.busId == null) || !runsOn(slot, day)) {
+    res.status(404).json({ error: 'That run is not one of yours today.' });
+    return null;
+  }
+  return { driver, bus, slot, route: ctx.route, day };
+}
+
+// POST /drivers/runs/:slotId/start — "Start run": records the actual start
+// of today's run and shows the vehicle as on a trip.
+export const startRun = asyncHandler(async (req, res) => {
+  const ctx = await myRunToday(req, res);
+  if (!ctx) return;
+  const { driver, bus, slot, route, day } = ctx;
+  const now = new Date();
+  const schedule = runSchedule(route, slot, day, dwell());
+
+  if (schedule.scheduledStart.getTime() - now.getTime() > EARLIEST_START_MINUTES * 60000) {
+    return res.status(409).json({ error: `This run starts at ${slot.time}. You can start it from an hour before.` });
+  }
+  const existing = (await todaysTrips([slot.id], day)).get(slot.id);
+  if (existing) return res.status(409).json({ error: 'This run has already been started today.', trip: presentTrip(existing) });
+
+  const from = new Date(`${day}T00:00:00+03:00`);
+  const open = await prisma.tripRun.findFirst({
+    where: { busId: bus.id, actualStart: { not: null }, actualArrival: null, status: 'COMPLETED', scheduledStart: { gte: from } },
+    include: { slot: { select: { label: true } } },
+  });
+  if (open) {
+    return res.status(409).json({ error: `Finish "${open.slot?.label || 'your current run'}" first: tap Arrived when you get there.` });
+  }
+
+  let trip;
+  try {
+    trip = await prisma.tripRun.create({
+      data: {
+        routeId: route.id, slotId: slot.id, busId: bus.id, driverId: driver.id, direction: slot.direction,
+        status: 'COMPLETED', scheduledStart: schedule.scheduledStart, scheduledArrival: schedule.scheduledArrival, actualStart: now,
+      },
+    });
+  } catch (err) {
+    if (err.code === 'P2002') return res.status(409).json({ error: 'This run has already been started today.' });
+    throw err;
+  }
+  if (bus.status === 'OPERATIONAL') await prisma.bus.update({ where: { id: bus.id }, data: { status: 'IN_SERVICE' } });
+  res.status(201).json({ trip: presentTrip(trip) });
+});
+
+// POST /drivers/runs/:slotId/arrive — "Arrived": records the actual arrival
+// (on-time performance is measured on it) and frees the vehicle.
+export const arriveRun = asyncHandler(async (req, res) => {
+  const ctx = await myRunToday(req, res);
+  if (!ctx) return;
+  const { bus, slot, day } = ctx;
+  const trip = (await todaysTrips([slot.id], day)).get(slot.id);
+  if (!trip || !trip.actualStart) return res.status(409).json({ error: 'Start this run first.' });
+  if (trip.actualArrival) return res.status(409).json({ error: 'This run is already finished.', trip: presentTrip(trip) });
+
+  const updated = await prisma.tripRun.update({ where: { id: trip.id }, data: { actualArrival: new Date() } });
+  if (bus.status === 'IN_SERVICE') await prisma.bus.update({ where: { id: bus.id }, data: { status: 'OPERATIONAL' } });
+  res.json({ trip: presentTrip(updated) });
 });
 
 // GET /drivers/roster?slotId= — passengers to pick up. With a run, the
