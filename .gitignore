@@ -3,6 +3,7 @@ node_modules/
 
 # Environment variables — never commit real secrets
 .env
+.env.production
 
 # Build output
 dist/
@@ -21,3 +22,15 @@ Thumbs.db
 
 # Prisma generated client
 server/src/generated/
+# Google OAuth client downloads contain a secret; the app only needs the client ID.
+client_secret*.json
+
+# Graphify knowledge graph (regenerate with: graphify update .)
+graphify-out/
+
+# Uploaded documents (server/UPLOAD_DIR)
+server/uploads/
+
+# Python bytecode
+__pycache__/
+*.pyc
