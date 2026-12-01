@@ -214,6 +214,46 @@ Browsers only allow GPS on `https` or `localhost`, so a phone on your Wi-Fi can'
 3. On the phone, open that address. Accept the certificate warning (Advanced → Proceed), and sign in as `uni-driver` with the development sign-in form. If the page doesn't load, allow Node.js through the Windows firewall for private networks.
 4. Allow location access. On a laptop, sign in as `uni-student` or `uni-admin` (Live map) to watch the bus move.
 
+## M-Pesa payments
+
+Students pay their transport fee with Lipa na M-Pesa Online (an STK push): they choose a tier, enter their Safaricom number, and approve the prompt on their phone with their PIN. The payments page updates by itself when the payment goes through.
+
+### How a payment is kept honest
+
+- **The server sets the amount** from the tier (`TIER_PRICES` in [server/src/services/payments.js](server/src/services/payments.js)). An amount sent by the browser is ignored.
+- **A payment is created `PENDING` before the prompt is sent.** It only becomes `PAID` or `FAILED` from Safaricom's own answer.
+- **The callback lives at a secret address**, `MPESA_CALLBACK_URL/<MPESA_CALLBACK_SECRET>`. Requests without the secret are ignored.
+- **Every success is confirmed with Safaricom.** Before marking a payment paid, the API asks Safaricom itself (STK query, using our own credentials) and checks that the callback's amount matches. A forged callback cannot mark anything paid.
+- **Receipts and checkout requests are unique in the database**, so the same M-Pesa transaction can never be credited twice. Repeated callbacks are harmless.
+- **Lost callbacks are recovered.** A job checks still-pending payments every minute and fails those left unanswered after 10 minutes. The payments page also asks while it is open.
+- **Without M-Pesa settings, payments are switched off**, and students see "not available". Nothing is simulated in production. In development only, the number `0700 000 000` completes instantly, for trying the flow.
+
+### Testing with the Daraja sandbox
+
+1. Create an account and an app at [developer.safaricom.co.ke](https://developer.safaricom.co.ke) with the *Lipa na M-Pesa Sandbox* product.
+2. In `.env`, set:
+   - `MPESA_ENV=sandbox`;
+   - the app's consumer key and secret;
+   - the sandbox short code `174379` and its test passkey, both from the Daraja simulator page;
+   - `MPESA_CALLBACK_URL=https://your-domain/api/payments/mpesa/callback`;
+   - a random `MPESA_CALLBACK_SECRET` of 24 or more characters.
+3. Restart the API and pay from a student account with the sandbox test number shown in the Daraja portal. The callback must be reachable from the internet, which the Cloudflare tunnel provides.
+
+### Going live
+
+1. Get a **paybill** or **till (Buy Goods)** number from Safaricom, and apply for Daraja **Go Live** for it on the developer portal. Safaricom emails the production passkey.
+2. Set:
+   - `MPESA_ENV=production`;
+   - the production consumer key and secret;
+   - `MPESA_SHORTCODE`: the paybill, or for a till the store (head office) number;
+   - `MPESA_PASSKEY`.
+3. **For a till**, also set `MPESA_TRANSACTION_TYPE=CustomerBuyGoodsOnline` and `MPESA_PARTY_B=<till number>`.
+4. Keep `MPESA_CALLBACK_URL` on your HTTPS domain with a fresh `MPESA_CALLBACK_SECRET`, then rebuild the API: `docker compose ... up -d --build api`.
+5. On Cloudflare, don't put a challenge (Bot Fight Mode, "Under Attack", a WAF challenge) in front of `/api/payments/mpesa/callback`. Safaricom's servers cannot solve one.
+6. Make a small real payment, check that it shows as **Paid** with an M-Pesa receipt on the student's page and under Billing, then refund it if you need to.
+
+All six required values must be set together. A partial M-Pesa setup stops the API at start-up with a message naming what is missing.
+
 ## Deploying on a single VPS (low cost)
 
 The whole stack (PostgreSQL, API, AI stub) runs with Docker Compose on one small Linux VPS. A 2 GB / 1 vCPU machine at about US$5–10 a month comfortably serves a few organisations. Nothing in the app needs a paid service: Google sign-in is free, there is no email or SMS, and map tiles default to OpenStreetMap.
@@ -255,7 +295,7 @@ To deploy new code later, run `sudo bash /opt/transtrack/deploy/server-setup.sh`
 
 1. **Create the tunnel:** in the Cloudflare dashboard go to **Zero Trust → Networks → Tunnels → Create a tunnel** and choose **Cloudflared**. Name it (for example `transtrack`), pick **Docker** as the environment, and copy the token from the `docker run` command shown.
 2. **Public hostname:** on the tunnel's **Public hostnames** tab add `app.your-domain.co.ke` with service **HTTP** and URL `web:8080`. Cloudflare creates the DNS record. Point only at `web`: it serves the app and proxies `/api` and `/socket.io` on one origin, which the `SameSite=Strict` refresh cookie needs. WebSockets pass through tunnels with no extra settings.
-3. **Configure `.env`:** set `CLOUDFLARE_TUNNEL_TOKEN`, `NODE_ENV=production`, `CLIENT_URL=https://app.your-domain.co.ke` and `COOKIE_SECURE=true`. If you use M-Pesa, set `MPESA_CALLBACK_URL` on the same domain.
+3. **Configure `.env`:** set `CLOUDFLARE_TUNNEL_TOKEN`, `NODE_ENV=production`, `CLIENT_URL=https://app.your-domain.co.ke` and `COOKIE_SECURE=true`. If you use M-Pesa, set `MPESA_CALLBACK_URL` on the same domain (see [M-Pesa payments](#m-pesa-payments)).
 4. **Google sign-in:** add `https://app.your-domain.co.ke` to the OAuth client's **Authorized JavaScript origins** (see [Creating the Google OAuth client](#creating-the-google-oauth-client)).
 5. **Start:**
 

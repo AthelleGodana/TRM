@@ -82,11 +82,52 @@ export const env = {
     lookbackDays: int(process.env.FUEL_ANALYSIS_LOOKBACK_DAYS, 90),
   },
 
-  mpesa: {
-    consumerKey: process.env.MPESA_CONSUMER_KEY,
-    consumerSecret: process.env.MPESA_CONSUMER_SECRET,
-    shortcode: process.env.MPESA_SHORTCODE,
-    passkey: process.env.MPESA_PASSKEY,
-    callbackUrl: process.env.MPESA_CALLBACK_URL,
-  },
+  mpesa: mpesaConfig(),
 };
+
+// M-Pesa (Daraja STK push). Configured only when every required value is
+// set; a partial configuration is a mistake, so it stops the server rather
+// than failing on the first payment.
+function mpesaConfig() {
+  const e = process.env;
+  const trim = (v) => (v == null ? '' : String(v).trim());
+  const cfg = {
+    environment: trim(e.MPESA_ENV).toLowerCase() || 'sandbox',
+    consumerKey: trim(e.MPESA_CONSUMER_KEY),
+    consumerSecret: trim(e.MPESA_CONSUMER_SECRET),
+    // Business short code: the paybill, or for Buy Goods the store number.
+    shortcode: trim(e.MPESA_SHORTCODE),
+    passkey: trim(e.MPESA_PASSKEY),
+    // CustomerPayBillOnline (paybill) or CustomerBuyGoodsOnline (till).
+    transactionType: trim(e.MPESA_TRANSACTION_TYPE) || 'CustomerPayBillOnline',
+    // Who receives the money: the paybill (default) or the till number.
+    partyB: trim(e.MPESA_PARTY_B) || trim(e.MPESA_SHORTCODE),
+    // Public URL of POST /api/payments/mpesa/callback (without the secret).
+    callbackUrl: trim(e.MPESA_CALLBACK_URL).replace(/\/+$/, ''),
+    // Appended to the callback URL; requests without it are ignored.
+    callbackSecret: trim(e.MPESA_CALLBACK_SECRET),
+    accountReference: (trim(e.MPESA_ACCOUNT_REFERENCE) || 'TRANSTRACK').slice(0, 12),
+    timeoutMs: int(e.MPESA_TIMEOUT_MS, 15000),
+  };
+  const required = ['consumerKey', 'consumerSecret', 'shortcode', 'passkey', 'callbackUrl', 'callbackSecret'];
+  const missing = required.filter((k) => !cfg[k]);
+  cfg.configured = missing.length === 0;
+  const anySet = missing.length < required.length;
+
+  if (anySet && !cfg.configured) {
+    throw new Error(`M-Pesa is partly configured; also set: ${missing.map((k) => 'MPESA_' + k.replace(/[A-Z]/g, (c) => '_' + c).toUpperCase()).join(', ')}.`);
+  }
+  if (!['sandbox', 'production'].includes(cfg.environment)) {
+    throw new Error('MPESA_ENV must be "sandbox" or "production".');
+  }
+  if (!['CustomerPayBillOnline', 'CustomerBuyGoodsOnline'].includes(cfg.transactionType)) {
+    throw new Error('MPESA_TRANSACTION_TYPE must be CustomerPayBillOnline or CustomerBuyGoodsOnline.');
+  }
+  if (cfg.configured) {
+    if (cfg.callbackSecret.length < 24) throw new Error('MPESA_CALLBACK_SECRET must be at least 24 characters.');
+    if (nodeEnv === 'production' && !cfg.callbackUrl.startsWith('https://')) {
+      throw new Error('MPESA_CALLBACK_URL must use https in production.');
+    }
+  }
+  return cfg;
+}

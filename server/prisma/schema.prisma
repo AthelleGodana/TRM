@@ -529,15 +529,26 @@ model Payment {
   student           Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
   routeId           Int?
   amount            Decimal       @db.Decimal(10, 2)
+  // The fee tier this payment buys; applied to the student once paid.
+  tier              Tier?
   method            PaymentMethod @default(MPESA)
   status            PaymentStatus @default(PENDING)
-  mpesaReceipt      String?
-  checkoutRequestId String?
+  // M-Pesa (Daraja STK push). The phone is stored as 2547XXXXXXXX.
+  phoneNumber       String?
+  mpesaReceipt      String?       @unique
+  checkoutRequestId String?       @unique
+  merchantRequestId String?
+  resultCode        Int?
+  resultDesc        String?
+  paidAt            DateTime?
+  // When Safaricom was last asked for this payment's status.
+  lastCheckedAt     DateTime?
   createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @default(now()) @updatedAt
 
   @@index([organizationId, status])
   @@index([organizationId, studentId])
-  @@index([checkoutRequestId])
+  @@index([status, createdAt])
 }
 
 // Links a passenger record (e.g. a SCHOOL pupil) to a PARENT member.
