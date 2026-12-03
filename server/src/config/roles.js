@@ -3,6 +3,9 @@
 // profile only narrows the set. Enforced server-side on sign-in, on every
 // authenticated request, on invitations and on access-request approval.
 // SUPER_ADMIN is platform-level (User.isSuperAdmin) and belongs to no org.
+// The role a super admin takes inside an organisation they open.
+export const SUPER_ADMIN_ORG_ROLE = 'ORG_ADMIN';
+
 export const PROFILE_ROLES = {
   UNIVERSITY: {
     ORG_ADMIN: 'Organisation admin',

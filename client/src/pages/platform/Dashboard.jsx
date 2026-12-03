@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Building2, GraduationCap, School } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight, Building2, GraduationCap, School } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { homeForRole } from '../../config/roles';
 import AppShell from '../../components/layout/AppShell';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
@@ -33,13 +36,28 @@ function Toggle({ label, checked, onChange, disabled }) {
 }
 
 // SUPER_ADMIN console: approve new organisations, suspend or reactivate
-// them, and switch Fuel Hub features on per organisation.
+// them, switch Fuel Hub features on per organisation, and open any
+// organisation to see it as its admin.
 export default function PlatformDashboard({ onInstall }) {
   const [status, setStatus] = useState('PENDING');
   const [orgs, setOrgs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(null);
+  const { switchOrganization } = useAuth();
+  const navigate = useNavigate();
+
+  const open = async (id) => {
+    setError('');
+    setBusyId(id);
+    try {
+      const next = await switchOrganization(id);
+      navigate(homeForRole(next.role), { replace: true });
+    } catch (err) {
+      setError(err.response?.data?.error || 'Could not open that organisation.');
+      setBusyId(null);
+    }
+  };
 
   const load = () => {
     setLoading(true);
@@ -108,7 +126,10 @@ export default function PlatformDashboard({ onInstall }) {
                     <Toggle label="AI fuel analytics" checked={o.aiFuelAnalyticsEnabled} disabled={busy || !o.fuelHubEnabled}
                       onChange={(v) => act(o.id, () => updateOrganizationFeatures(o.id, { aiFuelAnalyticsEnabled: v }))} />
                   </div>
-                  <div className="flex gap-2 mt-2">
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    <button type="button" disabled={busy} className="btn-secondary flex-1 sm:flex-none" onClick={() => open(o.id)}>
+                      Open<span className="sr-only"> {o.name}</span> <ArrowRight size={16} aria-hidden="true" />
+                    </button>
                     {o.status === 'PENDING' && (
                       <button type="button" disabled={busy} className="btn-primary flex-1 sm:flex-none"
                         onClick={() => act(o.id, () => setOrganizationStatus(o.id, 'approve'))}>Approve<span className="sr-only"> {o.name}</span></button>

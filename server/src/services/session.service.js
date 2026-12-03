@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { systemPrisma as db } from '../config/db.js';
 import { env } from '../config/env.js';
 import {
-  PASSENGER_LABELS, VEHICLE_LABELS, profileFeatures, roleLabel, rolesForProfile, SUPER_ADMIN,
+  PASSENGER_LABELS, VEHICLE_LABELS, profileFeatures, roleLabel, rolesForProfile, SUPER_ADMIN, SUPER_ADMIN_ORG_ROLE,
 } from '../config/roles.js';
 import { signAccessToken } from './token.service.js';
 import { activeMemberships, touchMembership } from './membership.service.js';
@@ -49,12 +49,41 @@ export async function revokeFamily(familyId) {
   });
 }
 
+// A super admin can open any organisation and act as its admin. This is
+// the stand-in membership for that session (no Membership row exists).
+// Any status is allowed so pending and suspended organisations can be
+// inspected. Returns null if the organisation does not exist.
+export async function superAdminMembership(organizationId) {
+  const organization = await db.organization.findUnique({ where: { id: organizationId } });
+  if (!organization) return null;
+  return { id: null, organizationId: organization.id, role: SUPER_ADMIN_ORG_ROLE, organization, superAdmin: true };
+}
+
+// Every organisation, as switcher entries for a super admin.
+async function allOrganizationsForSuperAdmin() {
+  const orgs = await db.organization.findMany({ orderBy: { name: 'asc' } });
+  return orgs.map((o) => ({
+    organizationId: o.id,
+    name: o.name,
+    role: SUPER_ADMIN_ORG_ROLE,
+    roleLabel: roleLabel(o.profile, SUPER_ADMIN_ORG_ROLE),
+    status: o.status,
+  }));
+}
+
 // The session description the client renders from: who the user is, the
 // active organisation (with its feature flags and role labels) and every
 // organisation they can switch to.
 export async function describeSession(user, membership) {
-  const memberships = user.isSuperAdmin ? [] : await activeMemberships(user.id);
   const org = membership?.organization || null;
+  const switchable = user.isSuperAdmin
+    ? await allOrganizationsForSuperAdmin()
+    : (await activeMemberships(user.id)).map((m) => ({
+      organizationId: m.organizationId,
+      name: m.organization.name,
+      role: m.role,
+      roleLabel: roleLabel(m.organization.profile, m.role),
+    }));
   return {
     user: {
       id: user.id,
@@ -65,6 +94,8 @@ export async function describeSession(user, membership) {
       picture: user.picture,
     },
     superAdmin: Boolean(user.isSuperAdmin),
+    // A super admin inside an organisation (see superAdminMembership).
+    viewingAsSuperAdmin: Boolean(user.isSuperAdmin && membership),
     role: membership ? membership.role : SUPER_ADMIN,
     roleLabel: roleLabel(org?.profile, membership ? membership.role : SUPER_ADMIN),
     organization: org && {
@@ -83,12 +114,7 @@ export async function describeSession(user, membership) {
         aiFuelAnalytics: org.aiFuelAnalyticsEnabled,
       },
     },
-    memberships: memberships.map((m) => ({
-      organizationId: m.organizationId,
-      name: m.organization.name,
-      role: m.role,
-      roleLabel: roleLabel(m.organization.profile, m.role),
-    })),
+    memberships: switchable,
   };
 }
 
@@ -98,13 +124,13 @@ export async function issueSession(res, { user, membership, familyId }) {
   const organizationId = membership?.organizationId ?? null;
   const refresh = await createRefreshToken({ userId: user.id, organizationId, familyId });
   res.cookie(REFRESH_COOKIE, refresh, refreshCookieOptions());
-  if (membership) await touchMembership(membership.id);
+  if (membership?.id) await touchMembership(membership.id);
 
   const accessToken = signAccessToken({
     userId: user.id,
     organizationId,
     role: membership?.role ?? null,
-    superAdmin: !membership && user.isSuperAdmin,
+    superAdmin: Boolean(user.isSuperAdmin),
   });
   return { accessToken, session: await describeSession(user, membership) };
 }
@@ -160,6 +186,11 @@ export async function membershipForRefresh(record) {
   if (record.organizationId == null) {
     if (record.user.isSuperAdmin) return null;
     throw new SessionError('Your session has expired. Please sign in again.');
+  }
+  if (record.user.isSuperAdmin) {
+    const opened = await superAdminMembership(record.organizationId);
+    if (opened) return opened;
+    throw new SessionError('That organisation no longer exists.', 403, 'MEMBERSHIP_INACTIVE');
   }
   const membership = (await activeMemberships(record.userId))
     .find((m) => m.organizationId === record.organizationId);

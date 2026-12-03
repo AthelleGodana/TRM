@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Download, LogOut, Menu, MoreHorizontal } from 'lucide-react';
+import { ArrowLeft, Download, LogOut, Menu, MoreHorizontal, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { homeForRole } from '../../config/roles';
 import Brand from './Brand';
@@ -17,7 +17,7 @@ const MAX_TABS = 5;
 //   rest move behind "More"), and the full menu in a drawer.
 // nav: [{ to, label, icon: LucideIcon, end?, badge?: number, badgeLabel?: string }]
 export default function AppShell({ nav = [], onInstall, children }) {
-  const { user, logout } = useAuth();
+  const { user, session, logout, switchOrganization } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const mainRef = useRef(null);
@@ -36,6 +36,18 @@ export default function AppShell({ nav = [], onInstall, children }) {
   const homePath = user ? homeForRole(user.role) : '/';
   const onNavRoot = location.pathname === homePath || nav.some((n) => n.to === location.pathname);
   const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(homePath));
+
+  // A super admin inside an organisation (opened from the platform console).
+  const [leaving, setLeaving] = useState(false);
+  const backToPlatform = async () => {
+    setLeaving(true);
+    try {
+      const next = await switchOrganization(null);
+      navigate(homeForRole(next.role), { replace: true });
+    } finally {
+      setLeaving(false);
+    }
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -121,6 +133,15 @@ export default function AppShell({ nav = [], onInstall, children }) {
         tabIndex={-1}
         className={`lg:pl-64 focus:outline-none ${showTabs ? 'pb-24 lg:pb-0' : 'pb-6'}`}
       >
+        {session?.viewingAsSuperAdmin && (
+          <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm border-b border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-amber-900 dark:text-amber-200">
+            <ShieldCheck size={16} aria-hidden="true" className="shrink-0" />
+            <span className="min-w-0">Viewing <strong>{session.organization?.name}</strong> as super admin</span>
+            <button type="button" onClick={backToPlatform} disabled={leaving} className="ml-auto font-medium underline underline-offset-2 min-h-9">
+              {leaving ? 'Leaving...' : 'Back to platform console'}
+            </button>
+          </div>
+        )}
         {/* A page that fails to render, or is still loading, keeps the
             navigation usable. Navigating clears the error. */}
         <PageBoundary resetKey={location.pathname} homePath={homePath}>{children}</PageBoundary>

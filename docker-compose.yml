@@ -46,6 +46,7 @@ services:
       LEGACY_PASSWORD_LOGIN: ${LEGACY_PASSWORD_LOGIN:-false}
       # Demo sign-in; the API refuses to start with it on in production.
       DEV_LOGIN: ${DEV_LOGIN:-false}
+      DEMO_LOGIN: ${DEMO_LOGIN:-false}
       FUEL_ANALYTICS_PROVIDER: ${FUEL_ANALYTICS_PROVIDER:-null}
       AI_FUEL_SERVICE_URL: http://ai-fuel-service:8000
       AI_FUEL_SERVICE_SECRET: ${AI_FUEL_SERVICE_SECRET:?Set AI_FUEL_SERVICE_SECRET in .env}

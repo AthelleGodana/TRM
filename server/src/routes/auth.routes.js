@@ -2,7 +2,7 @@ import express, { Router } from 'express';
 import { register, login } from '../controllers/auth.controller.js';
 import {
   googleSignIn, googleRedirect, refresh, logout, switchOrganization, me, publicConfig, requireAppHeader,
-  requireDevLogin, listDevAccounts, devLogin,
+  requireDevLogin, listDevAccounts, devLogin, requireDemoLogin, listDemoAccounts, demoLogin,
 } from '../controllers/session.controller.js';
 import { requireAuth } from '../middleware/auth.js';
 
@@ -19,6 +19,10 @@ router.get('/me', requireAuth, me);
 // Development only (DEV_LOGIN=true, never in production).
 router.get('/dev-accounts', requireDevLogin, listDevAccounts);
 router.post('/dev-login', requireDevLogin, devLogin);
+
+// Demo Academy accounts, for presentations (DEMO_LOGIN=true).
+router.get('/demo-accounts', requireDemoLogin, listDemoAccounts);
+router.post('/demo-login', requireDemoLogin, demoLogin);
 
 // Legacy password login (being retired in favour of Google sign-in).
 router.post('/register', register);
