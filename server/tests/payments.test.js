@@ -257,6 +257,17 @@ describe('checking status and reconciling', () => {
     expect((await db.payment.findFirst({ where: { checkoutRequestId: unanswered.checkoutId } })).status).toBe('FAILED');
   });
 
+  it('counts revenue under the tier each payment was for', async () => {
+    for (const [tier, amount] of [['TOWN', 1500], ['LAVINGTON', 2500]]) {
+      await db.payment.create({ data: { organizationId: org.id, studentId: student.profile.id, amount, tier, status: 'PAID', paidAt: new Date() } });
+    }
+    const res = await as(admin).get('/api/admin/billing/overview');
+    expect(res.status).toBe(200);
+    expect(res.body.revenueByTier).toEqual([
+      { tier: 'TOWN', revenue: 1500 }, { tier: 'LAVINGTON', revenue: 2500 }, { tier: 'ADAMS', revenue: 0 },
+    ]);
+  });
+
   it('lists the payer\'s history without exposing the full phone number', async () => {
     await startPayment();
     const res = await as(student).get('/api/payments/history');

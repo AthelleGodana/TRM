@@ -83,14 +83,17 @@ export default function TrackBus({ loadBus = getMyBus }) {
   const stops = useMemo(() => bus?.route?.pickupPoints || [], [bus]);
   const trip = useMemo(() => {
     if (!position || !stop || stop.lat == null) return null;
-    const index = stops.findIndex((s) => s.id === stop.id);
-    const along = remainingAlongRoute(position, stops, index);
+    // Evening runs (drop-offs) visit the stops in reverse order, so measure
+    // progress along the stops in the order this run takes them.
+    const ordered = evening ? [...stops].reverse() : stops;
+    const index = ordered.findIndex((s) => s.id === stop.id);
+    const along = remainingAlongRoute(position, ordered, index);
     const meters = along ?? null;
     if (meters == null) {
       return { passed: true, direct: distanceMeters(position, stop) };
     }
     return { meters, minutes: etaMinutes(meters, avgSpeed) };
-  }, [position, stop, stops, avgSpeed]);
+  }, [position, stop, stops, avgSpeed, evening]);
 
   // "Approaching your stop" once per approach.
   const announced = useRef(false);
@@ -128,7 +131,7 @@ export default function TrackBus({ loadBus = getMyBus }) {
     return (
       <div className="page">
         <PageHeader title={title} />
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="skeleton h-[420px] lg:h-[calc(100vh-12rem)] w-full lg:order-first" />
           <div className="flex flex-col gap-3 order-first lg:order-none"><SkeletonCard /><SkeletonCard /></div>
         </div>
@@ -148,8 +151,8 @@ export default function TrackBus({ loadBus = getMyBus }) {
             </p>
           )}
 
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
-            <section className="grid sm:grid-cols-2 lg:grid-cols-1 gap-3 lg:col-start-2 lg:row-start-1" aria-label="Bus status">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3 lg:col-start-2 lg:row-start-1 min-w-0" aria-label="Bus status">
               <div className="glass-card p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
