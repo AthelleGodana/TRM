@@ -36,5 +36,16 @@ export const devLoginRequest = (email) =>
       throw err;
     });
 
+// Demo Academy accounts, for presentations (server DEMO_LOGIN=true, or
+// DEV_LOGIN=true in development). Same outcome shape as Google sign-in.
+export const getDemoAccounts = () => api.get('/auth/demo-accounts').then((r) => r.data);
+export const demoLoginRequest = (email) =>
+  api.post('/auth/demo-login', { email })
+    .then((r) => r.data)
+    .catch((err) => {
+      if (err.response?.status === 403 && err.response.data?.status) return err.response.data;
+      throw err;
+    });
+
 // Legacy username/password login, only offered while LEGACY_PASSWORD_LOGIN is on.
 export const loginUser = (payload) => api.post('/auth/login', payload).then((r) => r.data);

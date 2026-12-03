@@ -7,7 +7,7 @@ import ErrorMessage from '../components/common/ErrorMessage';
 import ThemeToggle from '../components/common/ThemeToggle';
 import GoogleSignInButton from '../components/auth/GoogleSignInButton';
 import Brand from '../components/layout/Brand';
-import { getAuthConfig, getDevAccounts } from '../services/auth.service';
+import { getAuthConfig, getDemoAccounts } from '../services/auth.service';
 import LegalLinks from '../components/legal/LegalLinks';
 import { homeForRole } from '../config/roles';
 
@@ -64,14 +64,15 @@ const ROLE_NAMES = {
 
 const DEMO_DOMAIN = '@demo.transtrack.local';
 
-// Development-only sign-in form for the seeded demo accounts (shown when
-// DEV_LOGIN=true). Type the account email, or just the part before the @.
-// The browser suggests known accounts as you type.
-function DevSignInForm({ onSubmit, busy }) {
+// Sign-in for the Demo Academy demo accounts, used when presenting (shown
+// when the server runs with DEMO_LOGIN=true, or DEV_LOGIN in development).
+// Type the account email, or just the part before the @; the browser
+// suggests the accounts as you type. Real accounts use Google.
+function DemoSignInForm({ onSubmit, busy }) {
   const [accounts, setAccounts] = useState([]);
   const [email, setEmail] = useState('');
   const [fieldError, setFieldError] = useState('');
-  useEffect(() => { getDevAccounts().then((d) => setAccounts(d.accounts)).catch(() => {}); }, []);
+  useEffect(() => { getDemoAccounts().then((d) => setAccounts(d.accounts)).catch(() => {}); }, []);
 
   const describe = (a) => (a.superAdmin ? 'Platform admin'
     : a.memberships.map((m) => `${ROLE_NAMES[m.role] || m.role} · ${m.organization}`).join(', '));
@@ -87,14 +88,14 @@ function DevSignInForm({ onSubmit, busy }) {
   return (
     <section className="mt-6 pt-5 border-t border-border" aria-labelledby="dev-title">
       <h2 id="dev-title" className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">
-        <KeyRound size={14} aria-hidden="true" /> Development sign-in
+        <KeyRound size={14} aria-hidden="true" /> Demo accounts
       </h2>
       <form onSubmit={submit} noValidate className="flex flex-col gap-3">
         <div>
-          <label htmlFor="dev-email" className="field-label">Account email</label>
+          <label htmlFor="dev-email" className="field-label">Demo account email</label>
           <input
             id="dev-email" type="text" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false}
-            list="dev-accounts" placeholder={`uni-admin${DEMO_DOMAIN}`} className="input-field"
+            list="dev-accounts" placeholder={`transport.officer${DEMO_DOMAIN}`} className="input-field"
             aria-invalid={Boolean(fieldError)} aria-describedby={fieldError ? 'dev-email-error' : 'dev-email-hint'}
             value={email} onChange={(e) => { setEmail(e.target.value); setFieldError(''); }}
           />
@@ -105,8 +106,8 @@ function DevSignInForm({ onSubmit, busy }) {
             ? <p id="dev-email-error" role="alert" className="field-error">{fieldError}</p>
             : (
               <p id="dev-email-hint" className="field-hint">
-                For example <code>uni-admin</code>, <code>uni-driver</code>, <code>parent</code> or <code>platform</code>.
-                Only works on a development server.
+                For example <code>admin</code>, <code>transport.officer</code>, <code>parent</code> or <code>peter.otieno</code>.
+                Only Demo Academy accounts can sign in here.
               </p>
             )}
         </div>
@@ -117,7 +118,7 @@ function DevSignInForm({ onSubmit, busy }) {
 }
 
 export default function Login() {
-  const { signInWithGoogle, devLogin, session } = useAuth();
+  const { signInWithGoogle, demoLogin, session } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [config, setConfig] = useState(null);
@@ -143,7 +144,7 @@ export default function Login() {
   const goHome = (s) => navigate(destination(s), { replace: true });
 
   const handleCredential = (credential) => complete(() => signInWithGoogle(credential));
-  const handleDemo = (email) => complete(() => devLogin(email));
+  const handleDemo = (email) => complete(() => demoLogin(email));
 
   const complete = async (signIn) => {
     setError('');
@@ -201,7 +202,7 @@ export default function Login() {
             Use the Google account your organisation invited. Not invited yet? Sign in, then ask your organisation for access.
           </p>
 
-          {config?.devLogin && <DevSignInForm onSubmit={handleDemo} busy={busy} />}
+          {config?.demoLogin && <DemoSignInForm onSubmit={handleDemo} busy={busy} />}
 
           {config?.legacyPasswordLogin && (
             <div className="mt-4 text-center">

@@ -8,8 +8,10 @@
 //
 // Safe to re-run: it deletes and rebuilds only the organisation with the
 // slug "demo-academy" (dates are relative to today, so a re-run refreshes
-// the history). Demo staff have @demo.transtrack.local emails and cannot
-// sign in; DEMO_ADMIN_EMAIL is made ORG_ADMIN so a real Google account can.
+// the history). Demo accounts have @demo.transtrack.local emails; they can
+// sign in by email when the server runs with DEMO_LOGIN=true (for
+// presentations). DEMO_ADMIN_EMAIL is made ORG_ADMIN so a real Google
+// account can sign in too.
 // Runs as the owner connection, so row-level security does not apply.
 import dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
@@ -120,6 +122,8 @@ async function main() {
     });
     await prisma.membership.create({ data: { ...O, userId: admin.id, role: 'ORG_ADMIN' } });
   }
+  const demoAdmin = await demoUser(`admin${DEMO}`, 'Daniel', 'Mutai');
+  await prisma.membership.create({ data: { ...O, userId: demoAdmin.id, role: 'ORG_ADMIN' } });
   const officer = await demoUser(`transport.officer${DEMO}`, 'Ruth', 'Kendi');
   await prisma.membership.create({ data: { ...O, userId: officer.id, role: 'FLEET_MANAGER' } });
 
@@ -187,6 +191,7 @@ async function main() {
   // ── Pupils and their bookings ────────────────────────────────────────────
   const pupilsPerRoute = [34, 30, 12];
   let pupils = 0;
+  const westlandsPupils = [];
   for (const [ri, r] of routes.entries()) {
     const morning = slots.filter((s) => s.r === r && s.direction === 'PICKUP');
     const afternoon = slots.find((s) => s.r === r && s.direction === 'DROPOFF');
@@ -202,7 +207,15 @@ async function main() {
       await prisma.rideBooking.create({ data: { ...O, studentId: student.id, direction: 'PICKUP', slotId: run.slot.id, pickupPointId: point.id } });
       await prisma.rideBooking.create({ data: { ...O, studentId: student.id, direction: 'DROPOFF', slotId: afternoon.slot.id, pickupPointId: point.id } });
       pupils += 1;
+      if (ri === 0 && westlandsPupils.length < 2) westlandsPupils.push(student);
     }
+  }
+
+  // A parent account following two Westlands pupils.
+  const parent = await demoUser(`parent${DEMO}`, 'Esther', 'Wairimu');
+  await prisma.membership.create({ data: { ...O, userId: parent.id, role: 'PARENT' } });
+  for (const pupil of westlandsPupils) {
+    await prisma.passengerGuardian.create({ data: { ...O, studentId: pupil.id, userId: parent.id } });
   }
 
   // ── Operated runs with on-time data (weekdays, last 13 weeks) ────────────
@@ -338,7 +351,9 @@ async function main() {
 
   console.log(`Demo Academy (id ${org.id}): ${routes.length} routes, ${buses.length} vehicles, ${drivers.length} drivers, ${pupils} pupils, `
     + `${runRows.length} runs, ${fuelRows.length} fill-ups, ${docs.length} documents.`);
-  console.log(ADMIN_EMAIL ? `Admin: ${ADMIN_EMAIL}` : 'No DEMO_ADMIN_EMAIL set: nobody can sign in to the demo yet.');
+  console.log(ADMIN_EMAIL ? `Admin (Google): ${ADMIN_EMAIL}` : 'No DEMO_ADMIN_EMAIL set.');
+  console.log(`Demo accounts (DEMO_LOGIN=true): admin${DEMO}, transport.officer${DEMO}, parent${DEMO}, `
+    + `${DRIVERS.map(([f, l]) => `${f.toLowerCase()}.${l.toLowerCase()}`).join(', ')} (${DEMO}).`);
 }
 
 main()

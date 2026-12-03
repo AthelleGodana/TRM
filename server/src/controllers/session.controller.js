@@ -6,7 +6,7 @@ import { signInWithGoogle, resolveSignInOutcome } from '../services/signin.servi
 import { activeMemberships } from '../services/membership.service.js';
 import {
   REFRESH_COOKIE, clearRefreshCookie, describeSession, issueSession, membershipForRefresh,
-  revokeFamily, rotateRefreshToken, signOnboardingToken, SessionError,
+  revokeFamily, rotateRefreshToken, signOnboardingToken, SessionError, superAdminMembership,
 } from '../services/session.service.js';
 
 const OUTCOME_ERRORS = {
@@ -107,11 +107,20 @@ export const refresh = asyncHandler(async (req, res) => {
 
 // POST /auth/switch-org — { organizationId }. The requested organisation is
 // only used after checking the caller's own active memberships; data
-// queries never take an organisation from the request.
+// queries never take an organisation from the request. Super admins can
+// open any organisation (as its admin), and { organizationId: null }
+// takes them back to the platform console.
 export const switchOrganization = asyncHandler(async (req, res) => {
-  const organizationId = Number(req.body?.organizationId);
-  const membership = (await activeMemberships(req.user.id)).find((m) => m.organizationId === organizationId);
-  if (!membership) return res.status(404).json({ error: 'Organisation not found.' });
+  const raw = req.body?.organizationId;
+  let membership;
+  if (req.user.superAdmin) {
+    membership = raw == null ? null : await superAdminMembership(Number(raw));
+    if (raw != null && !membership) return res.status(404).json({ error: 'Organisation not found.' });
+  } else {
+    const organizationId = Number(raw);
+    membership = (await activeMemberships(req.user.id)).find((m) => m.organizationId === organizationId);
+    if (!membership) return res.status(404).json({ error: 'Organisation not found.' });
+  }
 
   try {
     const record = await rotateRefreshToken(req.cookies?.[REFRESH_COOKIE]);
@@ -138,9 +147,12 @@ export const logout = asyncHandler(async (req, res) => {
 // GET /auth/me — the current session description.
 export const me = asyncHandler(async (req, res) => {
   const user = await db.user.findUnique({ where: { id: req.user.id } });
-  const membership = req.user.superAdmin
-    ? null
-    : (await activeMemberships(req.user.id)).find((m) => m.organizationId === req.user.organizationId);
+  let membership;
+  if (req.user.superAdmin) {
+    membership = req.user.organizationId == null ? null : await superAdminMembership(req.user.organizationId);
+  } else {
+    membership = (await activeMemberships(req.user.id)).find((m) => m.organizationId === req.user.organizationId);
+  }
   res.json({ session: await describeSession(user, membership) });
 });
 
@@ -186,11 +198,65 @@ export const devLogin = asyncHandler(async (req, res) => {
   res.status(result.httpStatus).json(result.body);
 });
 
+// ── Demo-account sign-in (for presentations) ──────────────────────────
+// DEMO_LOGIN=true lets anyone sign in to the Demo Academy demo accounts by
+// typing the email, including in production. Only @demo.transtrack.local
+// users whose every membership is in the demo organisation qualify: never
+// a real account, a super admin or a member of another organisation.
+// With DEV_LOGIN on (development), every demo account qualifies.
+export const DEMO_ORG_SLUG = 'demo-academy';
+const demoLoginAllowed = () => env.demoLogin || devLoginEnabled();
+
+export function requireDemoLogin(req, res, next) {
+  if (!demoLoginAllowed()) return res.status(404).json({ error: `Route ${req.method} ${req.originalUrl} not found.` });
+  next();
+}
+
+// The users demo sign-in may use, with their memberships.
+async function demoAccounts(where = {}) {
+  const users = await db.user.findMany({
+    where: { ...where, email: { ...(where.email || {}), endsWith: DEMO_EMAIL_DOMAIN } },
+    include: { memberships: { include: { organization: { select: { name: true, slug: true } } } } },
+    orderBy: { email: 'asc' },
+  });
+  if (devLoginEnabled()) return users;
+  return users.filter((u) => !u.isSuperAdmin && u.memberships.length > 0
+    && u.memberships.every((m) => m.organization.slug === DEMO_ORG_SLUG));
+}
+
+// GET /auth/demo-accounts — the accounts the sign-in page suggests.
+export const listDemoAccounts = asyncHandler(async (req, res) => {
+  const users = await demoAccounts();
+  res.json({
+    accounts: users.map((u) => ({
+      email: u.email,
+      name: u.name || `${u.firstName} ${u.lastName}`.trim(),
+      superAdmin: u.isSuperAdmin,
+      memberships: u.memberships.map((m) => ({ organization: m.organization.name, role: m.role })),
+    })),
+  });
+});
+
+// POST /auth/demo-login — { email } of a demo account; just the part before
+// the @ also works. Same session handling as Google sign-in.
+export const demoLogin = asyncHandler(async (req, res) => {
+  let email = String(req.body?.email || '').trim().toLowerCase();
+  if (email && !email.includes('@')) email += DEMO_EMAIL_DOMAIN;
+  if (!email.endsWith(DEMO_EMAIL_DOMAIN)) {
+    return res.status(403).json({ error: 'Only demo accounts can sign in this way. Use Google for your own account.' });
+  }
+  const [user] = await demoAccounts({ email: { equals: email } });
+  if (!user) return res.status(404).json({ error: 'No demo account with that email.' });
+  const result = await respondToOutcome(res, await resolveSignInOutcome(user));
+  res.status(result.httpStatus).json(result.body);
+});
+
 // GET /auth/config — public settings the sign-in page needs.
 export const publicConfig = (req, res) => {
   res.json({
     googleClientId: env.googleClientId,
     legacyPasswordLogin: env.legacyPasswordLogin,
     devLogin: devLoginEnabled(),
+    demoLogin: demoLoginAllowed(),
   });
 };

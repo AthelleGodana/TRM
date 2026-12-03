@@ -6,7 +6,9 @@ import { homeForRole } from '../../config/roles';
 
 // Shows the active organisation and lets users who belong to several
 // organisations switch between them. Switching issues a new session for
-// the chosen organisation; the server checks the membership.
+// the chosen organisation; the server checks the membership. Super admins
+// see every organisation (they open it as its admin) plus the platform
+// console.
 export default function OrgSwitcher() {
   const { session, switchOrganization } = useAuth();
   const navigate = useNavigate();
@@ -39,7 +41,12 @@ export default function OrgSwitcher() {
   if (!session) return null;
   const current = session.organization;
   const label = current ? (current.branding?.displayName || current.name) : 'Platform admin';
-  const canSwitch = session.memberships.length > 1;
+  const canSwitch = session.superAdmin || session.memberships.length > 1;
+  const PLATFORM = 'platform';
+  const entries = session.superAdmin
+    ? [{ organizationId: PLATFORM, name: 'Platform console', roleLabel: 'Platform admin' }, ...session.memberships]
+    : session.memberships;
+  const isCurrent = (m) => (m.organizationId === PLATFORM ? !current : m.organizationId === current?.id);
 
   // Arrow keys move through the organisations; Tab leaves the menu.
   const onMenuKey = (e) => {
@@ -55,10 +62,11 @@ export default function OrgSwitcher() {
   const choose = async (organizationId) => {
     setOpen(false);
     triggerRef.current?.focus();
-    if (organizationId === current?.id) return;
+    const target = organizationId === PLATFORM ? null : organizationId;
+    if (target === (current?.id ?? null)) return;
     setBusy(true);
     try {
-      const next = await switchOrganization(organizationId);
+      const next = await switchOrganization(target);
       navigate(homeForRole(next.role), { replace: true });
     } finally {
       setBusy(false);
@@ -85,14 +93,14 @@ export default function OrgSwitcher() {
         <ChevronsUpDown size={14} className="shrink-0" aria-hidden="true" />
       </button>
       {open && (
-        <ul ref={listRef} role="menu" aria-label="Your organisations" onKeyDown={onMenuKey} className="absolute left-0 mt-1 w-64 glass-card p-1 z-50 shadow-lg">
-          {session.memberships.map((m) => (
+        <ul ref={listRef} role="menu" aria-label="Your organisations" onKeyDown={onMenuKey} className="absolute left-0 mt-1 w-64 max-h-[60vh] overflow-y-auto glass-card p-1 z-50 shadow-lg">
+          {entries.map((m) => (
             <li key={m.organizationId} role="none">
               <button
                 type="button"
                 role="menuitemradio"
                 tabIndex={-1}
-                aria-checked={m.organizationId === current?.id}
+                aria-checked={isCurrent(m)}
                 onClick={() => choose(m.organizationId)}
                 className="w-full text-left min-h-11 px-3 py-2 rounded-lg text-sm hover:bg-muted flex items-center gap-2"
               >
@@ -100,7 +108,7 @@ export default function OrgSwitcher() {
                   <span className="block truncate text-foreground">{m.name}</span>
                   <span className="block text-xs text-muted-foreground">{m.roleLabel}</span>
                 </span>
-                {m.organizationId === current?.id && <Check size={16} className="text-link" aria-hidden="true" />}
+                {isCurrent(m) && <Check size={16} className="text-link" aria-hidden="true" />}
               </button>
             </li>
           ))}

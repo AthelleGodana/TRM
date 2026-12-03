@@ -45,6 +45,7 @@ Isolation is enforced in layers:
   - a 15-minute access token (`userId`, `organizationId`, `role`), held in memory by the client;
   - a **rotating** refresh token in an `httpOnly`, `Secure`, `SameSite=Strict` cookie scoped to `/api/auth`. Reusing a rotated token revokes the whole session family.
 - Endpoints: `/api/auth/refresh`, `/api/auth/logout`, `/api/auth/switch-org` and `/api/auth/me`.
+- **Super admins see everything.** From the platform console, **Open** on any organisation (any status) switches into it as its admin, and the organisation switcher lists every organisation. A banner shows "Viewing … as super admin" with a way back to the platform console. Row-level security still scopes each session to the one organisation that is open, and removing the super admin flag ends access on the next request.
 - **Onboarding:** see [Access flow](#access-flow) below. The first SUPER_ADMIN is seeded from `SUPER_ADMIN_EMAIL`.
 - **Legacy users** are matched by verified email on their first Google sign-in. Password login is disabled; `LEGACY_PASSWORD_LOGIN=true` re-enables it temporarily for a migration window.
 
@@ -133,6 +134,8 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d ai-fuel-ser
 | `co-admin`, `co-manager`, `co-driver` | Acme Logistics (COMPANY) admin, fleet manager, driver. Mixed fleet with overdue services and expiring documents. |
 
 All demo accounts are named Athelle Godana, and the full emails end in `@demo.transtrack.local`. Dev login only accepts those demo emails and is hard-disabled when `NODE_ENV=production`.
+
+**Demo accounts on a live server (for presentations):** run `npm run db:seed:demo` to build the Demo Academy organisation, then set `DEMO_LOGIN=true`. The sign-in page shows a "Demo accounts" box where you type an account email or its short name: `admin`, `transport.officer`, `parent`, or a driver such as `peter.otieno`. It is allowed in production but only reaches `@demo.transtrack.local` users whose every membership is in Demo Academy (slug `demo-academy`). Real accounts, super admins and members of other organisations are refused and keep using Google. Anyone who opens the sign-in page can use these accounts, so keep real data out of Demo Academy. Re-run the seed to reset it.
 
 If `DATABASE_URL` connects as a superuser or a `BYPASSRLS` role, the server warns in development and **refuses to start in production**, because row-level security would not apply.
 

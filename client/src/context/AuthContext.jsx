@@ -4,6 +4,7 @@ import { setAccessToken } from '../services/tokenStore';
 import {
   signInWithGoogle as googleSignIn, logoutSession, switchOrganization as switchOrg, loginUser, fetchMe,
   devLoginRequest,
+  demoLoginRequest,
 } from '../services/auth.service';
 
 const AuthContext = createContext(null);
@@ -51,6 +52,13 @@ export function AuthProvider({ children }) {
     return result;
   };
 
+  // Demo Academy account sign-in (DEMO_LOGIN); same outcome shape.
+  const demoLogin = async (email) => {
+    const result = await demoLoginRequest(email);
+    if (result.status === 'ACTIVE') applySession(result);
+    return result;
+  };
+
   const switchOrganization = async (organizationId) => applySession(await switchOrg(organizationId));
 
   const logout = async () => {
@@ -78,7 +86,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider value={{
-      session, user, loading, expired, signInWithGoogle, devLogin, switchOrganization, logout, restore, loginWithPassword,
+      session, user, loading, expired, signInWithGoogle, devLogin, demoLogin, switchOrganization, logout, restore, loginWithPassword,
     }}>
       {children}
     </AuthContext.Provider>

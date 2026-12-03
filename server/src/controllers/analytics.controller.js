@@ -74,9 +74,11 @@ export const getBillingOverview = asyncHandler(async (req, res) => {
     .map(([month, revenue]) => ({ month, revenue }));
 
   const byTier = { TOWN: 0, LAVINGTON: 0, ADAMS: 0 };
+  // The tier each payment was for; older payments, recorded before payments
+  // kept their tier, fall back to the student's current tier.
   for (const p of payments) {
-    const tier = p.student?.paymentTier;
-    if (tier) byTier[tier] += Number(p.amount);
+    const tier = p.tier || p.student?.paymentTier;
+    if (tier && tier in byTier) byTier[tier] += Number(p.amount);
   }
   const revenueByTier = Object.entries(byTier).map(([tier, revenue]) => ({ tier, revenue }));
 

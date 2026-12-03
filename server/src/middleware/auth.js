@@ -1,7 +1,7 @@
 import { systemPrisma as prisma } from '../config/db.js';
 import { runWithContext } from '../context/requestContext.js';
 import { verifyAccessToken } from '../services/token.service.js';
-import { isRoleAllowed, profileFeatures, SUPER_ADMIN } from '../config/roles.js';
+import { isRoleAllowed, profileFeatures, SUPER_ADMIN, SUPER_ADMIN_ORG_ROLE } from '../config/roles.js';
 
 // Resolves an access token into the caller's identity. The membership and
 // organisation are re-checked on every call so that suspensions, removals
@@ -18,7 +18,14 @@ export async function resolveSession(token) {
   if (payload.superAdmin) {
     const user = await prisma.user.findUnique({ where: { id: payload.userId } });
     if (!user?.isSuperAdmin) return { error: 'Invalid or expired token.', status: 401 };
-    return { user: { id: user.id, role: SUPER_ADMIN, superAdmin: true, organizationId: null } };
+    if (payload.organizationId == null) {
+      return { user: { id: user.id, role: SUPER_ADMIN, superAdmin: true, organizationId: null } };
+    }
+    // A super admin who opened an organisation acts as its admin. Any status
+    // is allowed so pending and suspended organisations can be inspected.
+    const org = await prisma.organization.findUnique({ where: { id: payload.organizationId } });
+    if (!org || payload.role !== SUPER_ADMIN_ORG_ROLE) return { error: 'Invalid or expired token.', status: 401 };
+    return { user: { id: user.id, role: SUPER_ADMIN_ORG_ROLE, superAdmin: true, organizationId: org.id }, org };
   }
 
   const membership = await prisma.membership.findUnique({
