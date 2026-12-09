@@ -1,6 +1,6 @@
 # Production web app: build with Vite, serve with nginx (security headers,
 # caching, gzip, and /api + /socket.io proxied to the API container).
-FROM node:22-slim AS build
+FROM node:25-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
