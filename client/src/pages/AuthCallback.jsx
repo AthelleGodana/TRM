@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import LoadingSpinner from '../components/common/LoadingSpinner';
-import { homeForRole } from '../config/roles';
+import { safeDestination, takeRememberedNext } from '../config/roles';
 
 // Landing page after a redirect-mode Google sign-in. The server already set
 // the refresh cookie; exchange it for a session and continue.
@@ -12,7 +12,8 @@ export default function AuthCallback() {
 
   useEffect(() => {
     restore().then((session) => {
-      navigate(session ? homeForRole(session.role) : '/login?error=GOOGLE', { replace: true });
+      const next = takeRememberedNext();
+      navigate(session ? safeDestination(next, session.role) : '/login?error=GOOGLE', { replace: true });
     });
   }, [restore, navigate]);
 

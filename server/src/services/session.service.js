@@ -92,6 +92,7 @@ export async function describeSession(user, membership) {
       lastName: user.lastName,
       email: user.email,
       picture: user.picture,
+      hasPassword: Boolean(user.passwordSetAt),
     },
     superAdmin: Boolean(user.isSuperAdmin),
     // A super admin inside an organisation (see superAdminMembership).
@@ -133,6 +134,11 @@ export async function issueSession(res, { user, membership, familyId }) {
     superAdmin: Boolean(user.isSuperAdmin),
   });
   return { accessToken, session: await describeSession(user, membership) };
+}
+
+// Signs a user out everywhere (e.g. after an admin sets their password).
+export async function revokeAllSessions(userId) {
+  await db.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
 }
 
 export class SessionError extends Error {

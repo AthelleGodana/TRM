@@ -1,18 +1,118 @@
 import { useEffect, useState } from 'react';
 import { Link, Route, Routes } from 'react-router-dom';
-import { FileSpreadsheet, User, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, FileSpreadsheet, KeyRound, User, UserPlus } from 'lucide-react';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ErrorMessage from '../../components/common/ErrorMessage';
 import SuccessMessage from '../../components/common/SuccessMessage';
 import ButtonSelect from '../../components/common/ButtonSelect';
+import Modal from '../../components/common/Modal';
+import PasswordField from '../../components/auth/PasswordField';
 import { useAuth } from '../../context/AuthContext';
 import { refreshOrgSummary } from '../../hooks/useOrgSummary';
 import CsvImport from './CsvImport';
 import {
-  listMembers, updateMemberRole, removeMember, setMemberEmail,
+  listMembers, updateMemberRole, removeMember, setMemberEmail, setMemberPassword, clearMemberPassword,
   listInvitations, createInvitation, revokeInvitation,
   listAccessRequests, approveAccessRequest, rejectAccessRequest,
+  getOrganization, updateSearchListing,
 } from '../../services/org.service';
+
+// A readable random password for an admin to hand over, e.g. "tide-maple-4821".
+const WORDS = ['amber', 'bridge', 'cedar', 'delta', 'ember', 'falcon', 'garden', 'harbor', 'island', 'jungle', 'kettle', 'lemon',
+  'maple', 'nectar', 'orbit', 'pepper', 'quartz', 'river', 'savanna', 'tide', 'umber', 'velvet', 'willow', 'zebra'];
+function suggestPassword() {
+  const n = new Uint32Array(3);
+  crypto.getRandomValues(n);
+  return `${WORDS[n[0] % WORDS.length]}-${WORDS[n[1] % WORDS.length]}-${1000 + (n[2] % 9000)}`;
+}
+
+// Sets a member's password for email sign-in. The admin tells them it.
+function SetPasswordModal({ member, onClose, onSaved }) {
+  const name = member ? (member.user.name || `${member.user.firstName} ${member.user.lastName}`) : '';
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { if (member) { setPassword(suggestPassword()); setError(''); } }, [member]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (password.length < 8) { setError('Use at least 8 characters.'); return; }
+    setSaving(true);
+    try {
+      await setMemberPassword(member.id, password);
+      onSaved(`Password set for ${name}. They sign in with ${member.user.email} and the password you chose.`);
+      onClose();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Could not set the password.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open={Boolean(member)} onClose={onClose} title={`Password for ${name}`}>
+      <p className="text-sm text-muted-foreground mb-4">
+        They will sign in at the sign-in page with <span className="font-medium text-foreground break-all">{member?.user.email}</span> and
+        this password. Tell them it in person or by phone. Setting it signs them out of their other devices.
+      </p>
+      <form onSubmit={submit} noValidate className="flex flex-col gap-3">
+        <PasswordField id="member-password" label="Password" autoComplete="new-password" value={password}
+          onChange={(v) => { setPassword(v); setError(''); }} error={error} hint="At least 8 characters. You can type your own." />
+        <button type="button" className="btn-ghost btn-sm self-start -ml-3" onClick={() => setPassword(suggestPassword())}>Suggest another</button>
+        <button type="submit" disabled={saving} className="btn-primary">{saving ? 'Saving...' : 'Set password'}</button>
+      </form>
+    </Modal>
+  );
+}
+
+// Whether people asking for access can find this organisation by
+// searching its name. Hidden, they need the code or an invitation.
+function SearchListingCard({ slug }) {
+  const [listed, setListed] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    getOrganization().then((d) => setListed(d.organization.listedInSearch)).catch(() => setError('Could not load this setting.'));
+  }, []);
+
+  const toggle = async (value) => {
+    setError('');
+    setSaving(true);
+    try {
+      setListed((await updateSearchListing(value)).listedInSearch);
+    } catch (err) {
+      setError(err.response?.data?.error || 'Could not save this setting.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="glass-card p-5" aria-labelledby="listing-title">
+      <h2 id="listing-title" className="section-title flex items-center gap-2 mb-1">
+        {listed === false ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />} How people find you
+      </h2>
+      {listed === null && !error ? <div className="skeleton h-12 mt-2" aria-hidden="true" /> : (
+        <>
+          <div className={`flex items-start gap-3 mt-2 min-h-11 ${saving ? 'opacity-60' : ''}`}>
+            <input id="listed-in-search" type="checkbox" className="w-5 h-5 mt-0.5 accent-primary-600 cursor-pointer"
+              checked={Boolean(listed)} disabled={saving || listed === null} aria-describedby="listed-in-search-hint"
+              onChange={(e) => toggle(e.target.checked)} />
+            <div className="text-sm">
+              <label htmlFor="listed-in-search" className="font-medium text-foreground cursor-pointer">Show in search</label>
+              <p id="listed-in-search-hint" className="text-muted-foreground">
+                {listed
+                  ? 'People signing up can find your organisation by typing its name, then ask to join. You approve every request.'
+                  : <>Hidden. People need your code <span className="font-mono text-foreground">{slug}</span> or an invitation to ask to join.</>}
+              </p>
+            </div>
+          </div>
+          <ErrorMessage message={error} />
+        </>
+      )}
+    </section>
+  );
+}
 
 export default function Members() {
   return (
@@ -43,6 +143,7 @@ function People() {
   const [approveRole, setApproveRole] = useState({});
   const [claimEmail, setClaimEmail] = useState({});
   const [confirmRemove, setConfirmRemove] = useState(null);
+  const [passwordFor, setPasswordFor] = useState(null);
 
   const load = () => Promise.all([listMembers(), listInvitations(), listAccessRequests()])
     .then(([m, i, r]) => { setMembers(m.members); setInvitations(i.invitations); setRequests(r.requests); })
@@ -92,6 +193,7 @@ function People() {
       {loading ? <LoadingSpinner label="Loading people..." /> : (
         <div className="grid lg:grid-cols-5 gap-5 items-start">
           <div className="lg:col-span-2 flex flex-col gap-5">
+            <SearchListingCard slug={session.organization.slug} />
             {requests.length > 0 && (
               <section className="glass-card p-5 border-amber-300 dark:border-amber-500/40" aria-labelledby="requests-title">
                 <h2 id="requests-title" className="section-title mb-1">Waiting for access ({requests.length})</h2>
@@ -188,6 +290,7 @@ function People() {
                         <p className="font-medium text-foreground truncate">{name}{isMe && ' (you)'}</p>
                         <p className="text-xs text-muted-foreground truncate">{m.user.email || 'No email yet'}</p>
                       </div>
+                      {m.user.hasPassword && <span className="badge-info" title="Can sign in with a password">Password</span>}
                       <span className="badge-neutral">{labelFor(m.role)}</span>
                     </div>
                     {!isMe && (
@@ -202,6 +305,19 @@ function People() {
                               onChange={(e) => setClaimEmail({ ...claimEmail, [m.id]: e.target.value })} />
                             <button type="button" className="btn-secondary"
                               onClick={() => run(() => setMemberEmail(m.id, claimEmail[m.id]), 'Email saved.')}>Save<span className="sr-only"> email for {name}</span></button>
+                          </div>
+                        )}
+                        {m.user.email && (
+                          <div className="flex flex-wrap gap-x-2">
+                            <button type="button" className="btn-ghost btn-sm -ml-3" onClick={() => setPasswordFor(m)}>
+                              <KeyRound size={16} aria-hidden="true" /> {m.user.hasPassword ? 'Change password' : 'Set password'}<span className="sr-only"> for {name}</span>
+                            </button>
+                            {m.user.hasPassword && (
+                              <button type="button" className="btn-ghost btn-sm"
+                                onClick={() => run(() => clearMemberPassword(m.id), `${name} can no longer sign in with a password.`)}>
+                                Turn off password<span className="sr-only"> for {name}</span>
+                              </button>
+                            )}
                           </div>
                         )}
                         {confirmRemove === m.id ? (
@@ -224,6 +340,8 @@ function People() {
           </section>
         </div>
       )}
+      <SetPasswordModal member={passwordFor} onClose={() => setPasswordFor(null)}
+        onSaved={(msg) => { setError(''); setNotice(msg); load(); }} />
     </div>
   );
 }

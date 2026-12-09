@@ -23,6 +23,17 @@ export const lookupOrganization = (token, code) =>
   api.get(`/onboarding/organizations/${encodeURIComponent(code)}`, onboarding(token)).then((r) => r.data);
 export const requestAccess = (token, body) =>
   api.post('/onboarding/access-requests', body, onboarding(token)).then((r) => r.data);
+export const searchOrganizations = (token, q, { registering = false } = {}) =>
+  api.get('/onboarding/organizations', { ...onboarding(token), params: { q, ...(registering ? { purpose: 'register' } : {}) } })
+    .then((r) => r.data);
+// Signs the person in once their request has been approved ("Check again").
+export const checkOnboardingStatus = (token) =>
+  api.post('/onboarding/status', null, onboarding(token))
+    .then((r) => r.data)
+    .catch((err) => {
+      if (err.response?.status === 403 && err.response.data?.status) return err.response.data;
+      throw err;
+    });
 export const registerOrganization = (token, body) =>
   api.post('/onboarding/organizations', body, onboarding(token)).then((r) => r.data);
 
@@ -35,6 +46,17 @@ export const devLoginRequest = (email) =>
       if (err.response?.status === 403 && err.response.data?.status) return err.response.data;
       throw err;
     });
+
+// Email + password sign-in (passwords are set by an organisation admin,
+// or by the user). Same outcome shape as Google sign-in.
+export const passwordLoginRequest = (email, password) =>
+  api.post('/auth/password-login', { email, password })
+    .then((r) => r.data)
+    .catch((err) => {
+      if (err.response?.status === 403 && err.response.data?.status) return err.response.data;
+      throw err;
+    });
+export const changePassword = (body) => api.put('/auth/password', body, { headers: APP_HEADERS }).then((r) => r.data);
 
 // Demo Academy accounts, for presentations (server DEMO_LOGIN=true, or
 // DEV_LOGIN=true in development). Same outcome shape as Google sign-in.

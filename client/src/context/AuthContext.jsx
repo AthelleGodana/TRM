@@ -5,6 +5,8 @@ import {
   signInWithGoogle as googleSignIn, logoutSession, switchOrganization as switchOrg, loginUser, fetchMe,
   devLoginRequest,
   demoLoginRequest,
+  passwordLoginRequest,
+  checkOnboardingStatus,
 } from '../services/auth.service';
 
 const AuthContext = createContext(null);
@@ -52,6 +54,20 @@ export function AuthProvider({ children }) {
     return result;
   };
 
+  // Email + password sign-in; same outcome shape as Google sign-in.
+  const loginWithEmail = async (email, password) => {
+    const result = await passwordLoginRequest(email, password);
+    if (result.status === 'ACTIVE') applySession(result);
+    return result;
+  };
+
+  // "Check again" on the onboarding page: signs in once approved.
+  const resumeFromOnboarding = async (token) => {
+    const result = await checkOnboardingStatus(token);
+    if (result.status === 'ACTIVE') applySession(result);
+    return result;
+  };
+
   // Demo Academy account sign-in (DEMO_LOGIN); same outcome shape.
   const demoLogin = async (email) => {
     const result = await demoLoginRequest(email);
@@ -86,7 +102,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider value={{
-      session, user, loading, expired, signInWithGoogle, devLogin, demoLogin, switchOrganization, logout, restore, loginWithPassword,
+      session, user, loading, expired, signInWithGoogle, devLogin, demoLogin, loginWithEmail, switchOrganization, logout, restore, loginWithPassword, resumeFromOnboarding,
     }}>
       {children}
     </AuthContext.Provider>

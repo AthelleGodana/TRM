@@ -31,7 +31,7 @@ describe('choosing a role when requesting access', () => {
     expect(await roles(uni)).toEqual(['DRIVER', 'STUDENT']);
     expect(await roles(school)).toEqual(['DRIVER', 'PARENT']);
     expect(await roles(company)).toEqual(['DRIVER']);
-    expect((await lookup(body.onboardingToken, uni.slug)).body.organization).toEqual({ name: 'Role Uni', profile: 'UNIVERSITY' });
+    expect((await lookup(body.onboardingToken, uni.slug)).body.organization).toEqual({ name: 'Role Uni', profile: 'UNIVERSITY', slug: uni.slug });
     expect((await lookup(body.onboardingToken, 'no-such-code')).status).toBe(404);
     expect((await request(app).get(`/api/onboarding/organizations/${uni.slug}`)).status).toBe(401);
   });

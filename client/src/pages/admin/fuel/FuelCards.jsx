@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import LoadingSpinner from '../../../components/common/LoadingSpinner';
 import ErrorMessage from '../../../components/common/ErrorMessage';
-import ButtonSelect from '../../../components/common/ButtonSelect';
+import VehiclePicker from '../../../components/fleet/VehiclePicker';
 import StatusBadge from '../../../components/common/StatusBadge';
 import { listBuses } from '../../../services/admin.service';
 import { createFuelCard, deleteFuelCard, listFuelCards, updateFuelCard } from '../../../services/fuel.service';
-import { Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { formatMoney } from '../../../utils/format';
-import { Plus } from 'lucide-react';
 
 const EMPTY = { label: '', provider: '', last4: '', busId: '', monthlyLimit: '' };
 const STATUS_VARIANT = { ACTIVE: 'success', BLOCKED: 'danger', EXPIRED: 'neutral' };
@@ -20,6 +19,9 @@ export default function FuelCards() {
   const [adding, setAdding] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
   const load = () => Promise.all([listFuelCards(), listBuses()])
     .then(([c, b]) => { setCards(c.cards); setBuses(b.buses); })
@@ -27,8 +29,9 @@ export default function FuelCards() {
     .finally(() => setLoading(false));
   useEffect(() => { load(); }, []);
 
-  const act = async (fn) => {
+  const act = async (id, fn) => {
     setError('');
+    setBusyId(id);
     try {
       await fn();
       await load();
@@ -36,13 +39,18 @@ export default function FuelCards() {
     } catch (err) {
       setError(err.response?.data?.error || 'That did not work.');
       return false;
+    } finally {
+      setBusyId(null);
     }
   };
 
   const submit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(Object.entries(form).filter(([, v]) => v !== ''));
-    if (await act(() => createFuelCard(body))) {
+    setSaving(true);
+    const ok = await act('new', () => createFuelCard(body));
+    setSaving(false);
+    if (ok) {
       setForm(EMPTY);
       setAdding(false);
     }
@@ -78,13 +86,11 @@ export default function FuelCards() {
                 onChange={(e) => setForm({ ...form, monthlyLimit: e.target.value })} />
             </div>
           </div>
-          <p className="field-label mb-0">Assigned vehicle</p>
-          <ButtonSelect ariaLabel="Assigned vehicle" size="sm" allowClear clearLabel="Any vehicle"
-            options={buses.map((b) => ({ value: String(b.id), label: b.licensePlate }))}
+          <VehiclePicker id="card-bus" label="Assigned vehicle" vehicles={buses} allowClear clearLabel="Any vehicle"
             value={form.busId} onChange={(busId) => setForm({ ...form, busId })} />
           <p className="field-hint mt-0">Never enter the full card number; only the last four digits are kept.</p>
           <div className="flex gap-2">
-            <button type="submit" className="btn-primary flex-1">Save</button>
+            <button type="submit" disabled={saving} aria-busy={saving} className="btn-primary flex-1">{saving ? 'Saving...' : 'Save'}</button>
             <button type="button" onClick={() => setAdding(false)} className="btn-secondary flex-1">Cancel</button>
           </div>
         </form>
@@ -93,24 +99,36 @@ export default function FuelCards() {
       )}
 
       <div className="glass-card divide-y divide-border">
-        {cards.length === 0 && <p className="p-4 text-sm text-gray-400">No fuel cards yet.</p>}
+        {cards.length === 0 && <p className="p-4 text-sm text-muted-foreground">No fuel cards yet.</p>}
         {cards.map((c) => (
           <div key={c.id} className="p-3.5 text-sm flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="font-medium text-gray-800 dark:text-gray-100 truncate">{c.label} <span className="font-mono text-gray-400">••{c.last4}</span></p>
-              <p className="text-xs text-gray-400">
+              <p className="font-medium text-foreground truncate">{c.label} <span className="font-mono text-muted-foreground">••{c.last4}</span></p>
+              <p className="text-xs text-muted-foreground">
                 {[c.provider, c.bus?.licensePlate, c.monthlyLimit && `limit ${formatMoney(c.monthlyLimit)}`].filter(Boolean).join(' · ') || '—'}
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <StatusBadge variant={STATUS_VARIANT[c.status]}>{c.status.toLowerCase()}</StatusBadge>
-              <button type="button" className="btn-ghost btn-sm text-link"
-                onClick={() => act(() => updateFuelCard(c.id, { status: c.status === 'ACTIVE' ? 'BLOCKED' : 'ACTIVE' }))}>
-                {c.status === 'ACTIVE' ? 'Block' : 'Activate'}<span className="sr-only"> {c.label}</span>
-              </button>
-              <button type="button" className="icon-btn text-danger" onClick={() => act(() => deleteFuelCard(c.id))} aria-label={`Delete ${c.label}`}>
-                <Trash2 size={18} aria-hidden="true" />
-              </button>
+              {confirmDelete === c.id ? (
+                <>
+                  <button type="button" className="btn-ghost btn-sm text-danger" disabled={busyId === c.id}
+                    onClick={async () => { if (await act(c.id, () => deleteFuelCard(c.id))) setConfirmDelete(null); }}>
+                    {busyId === c.id ? 'Deleting...' : 'Delete'}<span className="sr-only"> {c.label}</span>
+                  </button>
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => setConfirmDelete(null)}>Keep</button>
+                </>
+              ) : (
+                <>
+                  <button type="button" className="btn-ghost btn-sm text-link" disabled={busyId === c.id} aria-busy={busyId === c.id}
+                    onClick={() => act(c.id, () => updateFuelCard(c.id, { status: c.status === 'ACTIVE' ? 'BLOCKED' : 'ACTIVE' }))}>
+                    {c.status === 'ACTIVE' ? 'Block' : 'Activate'}<span className="sr-only"> {c.label}</span>
+                  </button>
+                  <button type="button" className="icon-btn text-danger" onClick={() => setConfirmDelete(c.id)} aria-label={`Delete ${c.label}`}>
+                    <Trash2 size={18} aria-hidden="true" />
+                  </button>
+                </>
+              )}
             </div>
           </div>
         ))}

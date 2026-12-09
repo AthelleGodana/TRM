@@ -5,6 +5,9 @@ import { verifyGoogleIdToken } from '../services/google.service.js';
 import { signInWithGoogle, resolveSignInOutcome } from '../services/signin.service.js';
 import { activeMemberships } from '../services/membership.service.js';
 import {
+  clearFailures, isLockedOut, passwordMatches, passwordProblem, recordFailure, setPassword, verifyEmailPassword,
+} from '../services/password.service.js';
+import {
   REFRESH_COOKIE, clearRefreshCookie, describeSession, issueSession, membershipForRefresh,
   revokeFamily, rotateRefreshToken, signOnboardingToken, SessionError, superAdminMembership,
 } from '../services/session.service.js';
@@ -20,7 +23,7 @@ const ONBOARDING_OUTCOMES = ['NEEDS_ONBOARDING', 'ACCESS_PENDING', 'ACCESS_REJEC
 
 // Turns a sign-in outcome into { status, httpStatus, body }. A refresh
 // cookie is set only for a successful session.
-async function respondToOutcome(res, outcome) {
+export async function respondToOutcome(res, outcome) {
   if (outcome.status === 'PLATFORM' || outcome.status === 'ACTIVE') {
     const { accessToken, session } = await issueSession(res, outcome);
     return { status: 'ACTIVE', httpStatus: 200, body: { status: 'ACTIVE', accessToken, session } };
@@ -249,6 +252,46 @@ export const demoLogin = asyncHandler(async (req, res) => {
   if (!user) return res.status(404).json({ error: 'No demo account with that email.' });
   const result = await respondToOutcome(res, await resolveSignInOutcome(user));
   res.status(result.httpStatus).json(result.body);
+});
+
+// ── Email + password sign-in ──────────────────────────────────────────
+// Passwords are set by an organisation admin (People & Access) or by the
+// user. Same outcomes and session handling as Google sign-in. Repeated
+// failures for an email or client address are refused for 15 minutes.
+const clientAddress = (req) => req.get('CF-Connecting-IP') || req.ip;
+const WRONG = 'That email and password do not match.';
+
+// POST /auth/password-login — { email, password }
+export const passwordLogin = asyncHandler(async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = req.body?.password;
+  if (!email || !password) return res.status(400).json({ error: 'Enter your email and password.' });
+  const ip = clientAddress(req);
+  if (isLockedOut(email, ip)) {
+    return res.status(429).json({ error: 'Too many attempts. Wait 15 minutes, or sign in with Google.' });
+  }
+  const user = await verifyEmailPassword(email, password);
+  if (!user) {
+    recordFailure(email, ip);
+    return res.status(401).json({ error: WRONG });
+  }
+  clearFailures(email);
+  const result = await respondToOutcome(res, await resolveSignInOutcome(user));
+  res.status(result.httpStatus).json(result.body);
+});
+
+// PUT /auth/password — { currentPassword?, newPassword }. The signed-in
+// user sets or changes their own password. Changing an existing password
+// needs the current one.
+export const changeOwnPassword = asyncHandler(async (req, res) => {
+  const user = await db.user.findUnique({ where: { id: req.user.id } });
+  const problem = passwordProblem(req.body?.newPassword);
+  if (problem) return res.status(400).json({ error: problem });
+  if (user.passwordSetAt && !(await passwordMatches(user, req.body?.currentPassword))) {
+    return res.status(400).json({ error: 'Your current password is not right.' });
+  }
+  await setPassword(user.id, req.body.newPassword);
+  res.json({ message: 'Password saved. You can now sign in with your email and this password.' });
 });
 
 // GET /auth/config — public settings the sign-in page needs.

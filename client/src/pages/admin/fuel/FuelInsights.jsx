@@ -17,6 +17,7 @@ export default function FuelInsights() {
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
+  const [reviewing, setReviewing] = useState(null);
 
   const load = () => Promise.all([listAnomalies({ status: 'OPEN' }), listAnalysisRuns()])
     .then(([a, r]) => { setAnomalies(a.anomalies); setRuns(r.runs); })
@@ -25,11 +26,15 @@ export default function FuelInsights() {
   useEffect(() => { load(); }, []);
 
   const review = async (id, status) => {
+    setError('');
+    setReviewing(id);
     try {
       await reviewAnomaly(id, { status });
-      load();
+      setAnomalies((list) => list.filter((a) => a.id !== id));
     } catch (err) {
       setError(err.response?.data?.error || 'Could not update the insight.');
+    } finally {
+      setReviewing(null);
     }
   };
 
@@ -55,10 +60,10 @@ export default function FuelInsights() {
       {anomalies.length === 0 ? (
         <div className="glass-card p-8 text-center">
           <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-lime-500 to-emerald-600 text-white flex items-center justify-center mb-3">
-            <Sparkles size={22} />
+            <Sparkles size={22} aria-hidden="true" />
           </div>
-          <p className="font-semibold text-gray-800 dark:text-gray-100">AI insights will appear here</p>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          <p className="font-semibold text-foreground">AI insights will appear here</p>
+          <p className="text-sm text-muted-foreground mt-1">
             {session.organization?.features?.aiFuelAnalytics
               ? 'Unusual fuel use, overfills and odometer problems will be flagged here for review.'
               : 'AI fuel analytics is not switched on for your organisation yet. Keep recording fuel-ups so insights are ready when it is.'}
@@ -69,23 +74,23 @@ export default function FuelInsights() {
           {anomalies.map((a) => (
             <li key={a.id} className="glass-card p-4 text-sm">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-gray-800 dark:text-gray-100">{a.type.replace(/_/g, ' ').toLowerCase()}</span>
+                <span className="font-semibold text-foreground">{a.type.replace(/_/g, ' ').toLowerCase()}</span>
                 <StatusBadge variant={SEVERITY_VARIANT[a.severity]}>{a.severity.toLowerCase()} · {Math.round(a.score * 100)}%</StatusBadge>
               </div>
-              <p className="text-gray-600 dark:text-gray-300 mt-1">{a.explanation?.summary}</p>
-              <p className="text-xs text-gray-400 mt-1">
+              <p className="text-muted-foreground mt-1">{a.explanation?.summary}</p>
+              <p className="text-xs text-muted-foreground mt-1">
                 {a.bus?.licensePlate ? `${a.bus.licensePlate} · ` : ''}{new Date(a.createdAt).toLocaleDateString('en-KE')}
               </p>
               <div className="flex gap-2 mt-3">
-                <button type="button" className="btn-primary flex-1" onClick={() => review(a.id, 'CONFIRMED')}>Confirm<span className="sr-only"> this anomaly</span></button>
-                <button type="button" className="btn-secondary flex-1" onClick={() => review(a.id, 'DISMISSED')}>Dismiss<span className="sr-only"> this anomaly</span></button>
+                <button type="button" className="btn-primary flex-1" disabled={reviewing === a.id} onClick={() => review(a.id, 'CONFIRMED')}>Confirm<span className="sr-only"> this anomaly</span></button>
+                <button type="button" className="btn-secondary flex-1" disabled={reviewing === a.id} onClick={() => review(a.id, 'DISMISSED')}>Dismiss<span className="sr-only"> this anomaly</span></button>
               </div>
             </li>
           ))}
         </ul>
       )}
 
-      <div className="flex items-center justify-between text-xs text-gray-400">
+      <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span>
           {lastRun
             ? `Last analysis: ${new Date(lastRun.startedAt).toLocaleString('en-KE', { dateStyle: 'medium', timeStyle: 'short' })} · ${lastRun.status.toLowerCase()}`

@@ -311,6 +311,27 @@ To deploy new code later, run `sudo bash /opt/transtrack/deploy/server-setup.sh`
 
 The server's firewall can now allow only SSH (`ufw allow OpenSSH && ufw enable`).
 
+#### Redeploying on Windows: `deploy\deploy.ps1`
+
+On a Windows host that runs the tunnel stack with `.env.production`, redeploy with:
+
+```powershell
+.\deploy\deploy.ps1                  # back up, rebuild everything, restart
+.\deploy\deploy.ps1 -Services api,web
+.\deploy\deploy.ps1 -CheckOnly       # validate only; changes nothing
+```
+
+It always uses compose project `transtrack` and `--env-file .env.production`. Plain `docker compose` from the repo folder uses project `repo` and `.env` instead. That either clashes with the running `shuttle_postgres` or gives the API the wrong database passwords.
+
+Before rebuilding, the script backs up the database to `..\db-backups`, checks the dump can be read, and keeps the newest 10 (`-KeepBackups`). Pending migrations are applied when the API starts. Afterwards the script checks `/api/health` and lists the latest migrations.
+
+To restore a backup (use your `POSTGRES_USER` and `POSTGRES_DB` if they differ from the defaults):
+
+```powershell
+docker cp ..\db-backups\<file>.dump shuttle_postgres:/tmp/restore.dump
+docker exec shuttle_postgres pg_restore -U postgres -d shuttle_db --clean --if-exists /tmp/restore.dump
+```
+
 **Map tiles:** the live map uses the public OpenStreetMap tile servers. Their [usage policy](https://operations.osmfoundation.org/policies/tiles/) suits light use. If many people track buses at once, switch the `TileLayer` URL in `client/src/components/map/LiveMap.jsx` to a provider's free tier (for example MapTiler or Stadia Maps).
 
 ## Design system
