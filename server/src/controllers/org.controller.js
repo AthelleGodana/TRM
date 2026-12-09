@@ -3,13 +3,15 @@ import { env } from '../config/env.js';
 import { isRoleAllowed, rolesForProfile } from '../config/roles.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { addMember } from '../services/membership.service.js';
+import { clearPassword, passwordProblem, setPassword } from '../services/password.service.js';
+import { revokeAllSessions } from '../services/session.service.js';
 
 // Organisation administration for ORG_ADMIN: members, invitations, access
 // requests and branding. All reads and writes of tenant tables go through
 // the tenant client, so ids from another organisation are simply not found.
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const userFields = { select: { id: true, name: true, firstName: true, lastName: true, email: true, picture: true, googleSub: true } };
+const userFields = { select: { id: true, name: true, firstName: true, lastName: true, email: true, picture: true, googleSub: true, passwordSetAt: true } };
 
 function requireAllowedRole(req, res) {
   const role = req.body?.role;
@@ -21,10 +23,10 @@ function requireAllowedRole(req, res) {
 }
 
 function presentMember(m) {
-  const { googleSub, ...user } = m.user;
+  const { googleSub, passwordSetAt, ...user } = m.user;
   return {
     id: m.id, role: m.role, createdAt: m.createdAt, lastUsedAt: m.lastUsedAt,
-    user: { ...user, googleLinked: Boolean(googleSub) },
+    user: { ...user, googleLinked: Boolean(googleSub), hasPassword: Boolean(passwordSetAt) },
   };
 }
 
@@ -36,8 +38,19 @@ export const getOrganization = asyncHandler(async (req, res) => {
       id: org.id, name: org.name, slug: org.slug, profile: org.profile, status: org.status,
       branding: org.branding, roles: rolesForProfile(org.profile),
       features: { fuelHub: org.fuelHubEnabled, aiFuelAnalytics: org.aiFuelAnalyticsEnabled },
+      listedInSearch: org.listedInSearch,
     },
   });
+});
+
+// PATCH /org/search-listing — { listedInSearch }. Whether people can find
+// this organisation by searching when they ask for access. Hidden, they
+// join with the organisation code or an invitation.
+export const updateSearchListing = asyncHandler(async (req, res) => {
+  const value = req.body?.listedInSearch;
+  if (typeof value !== 'boolean') return res.status(400).json({ error: 'listedInSearch must be true or false.' });
+  const org = await systemPrisma.organization.update({ where: { id: req.org.id }, data: { listedInSearch: value } });
+  res.json({ listedInSearch: org.listedInSearch });
 });
 
 // Branding only; profile, status and feature flags are platform decisions.
@@ -131,6 +144,50 @@ export const setLegacyMemberEmail = asyncHandler(async (req, res) => {
   }
   await systemPrisma.user.update({ where: { id: user.id }, data: { email } });
   res.json({ message: 'Email saved. They can now sign in with that Google account.' });
+});
+
+// A member whose sign-in this organisation's admin may manage: not the
+// admin themselves, not a super admin, and in no other organisation (so an
+// admin can never gain access to another organisation through them).
+async function passwordTarget(req, res) {
+  const member = await prisma.membership.findUnique({ where: { id: Number(req.params.id) || 0 } });
+  if (!member) { res.status(404).json({ error: 'Member not found.' }); return null; }
+  if (member.userId === req.user.id) {
+    res.status(400).json({ error: 'Change your own password from your account menu.' });
+    return null;
+  }
+  const user = await systemPrisma.user.findUnique({
+    where: { id: member.userId },
+    include: { memberships: { select: { organizationId: true } } },
+  });
+  if (user.isSuperAdmin) { res.status(403).json({ error: 'A platform admin manages their own password.' }); return null; }
+  if (user.memberships.some((m) => m.organizationId !== req.org.id)) {
+    res.status(409).json({ error: 'This person also belongs to another organisation, so only they can set their password.' });
+    return null;
+  }
+  if (!user.email) { res.status(400).json({ error: 'Add their email first; they sign in with it.' }); return null; }
+  return user;
+}
+
+// PUT /org/members/:id/password — { password }. Sets the member's password
+// for email sign-in; tell them it. Signs them out everywhere.
+export const setMemberPassword = asyncHandler(async (req, res) => {
+  const problem = passwordProblem(req.body?.password);
+  if (problem) return res.status(400).json({ error: problem });
+  const user = await passwordTarget(req, res);
+  if (!user) return;
+  await setPassword(user.id, req.body.password);
+  await revokeAllSessions(user.id);
+  res.json({ message: `Password set. ${user.email} can now sign in with it.` });
+});
+
+// DELETE /org/members/:id/password — turns off password sign-in for them.
+export const clearMemberPassword = asyncHandler(async (req, res) => {
+  const user = await passwordTarget(req, res);
+  if (!user) return;
+  await clearPassword(user.id);
+  await revokeAllSessions(user.id);
+  res.json({ message: 'Password sign-in turned off for them.' });
 });
 
 // ── Invitations ───────────────────────────────────────────────────────

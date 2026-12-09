@@ -28,8 +28,8 @@ const SEVERITY = {
   LOW: { label: 'Low', badge: 'badge-neutral' },
 };
 
-const AXIS = { fontSize: 12, fill: 'rgb(var(--c-muted-fg))' };
-const GRID = { stroke: 'rgb(var(--c-border))', strokeDasharray: '0', vertical: false };
+export const AXIS = { fontSize: 12, fill: 'rgb(var(--c-muted-fg))' };
+export const GRID = { stroke: 'rgb(var(--c-border))', strokeDasharray: '0', vertical: false };
 const monthFmt = new Intl.DateTimeFormat(LOCALE, { month: 'short', timeZone: 'UTC' });
 const monthLongFmt = new Intl.DateTimeFormat(LOCALE, { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const dayFmt = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -42,7 +42,7 @@ const compactKes = (n) => (n >= 1e6 ? `${formatNumber(Math.round(n / 1e5) / 10)}
 
 // ── Shared pieces ──────────────────────────────────────────────────────────
 
-function Card({ id, icon: Icon, title, subtitle, action, className = '', children }) {
+export function Card({ id, icon: Icon, title, subtitle, action, className = '', children }) {
   return (
     <section className={`glass-card p-5 flex flex-col min-w-0 ${className}`} aria-labelledby={id}>
       <div className="flex items-start justify-between gap-3">
@@ -57,7 +57,7 @@ function Card({ id, icon: Icon, title, subtitle, action, className = '', childre
   );
 }
 
-function Stat({ label, value, detail }) {
+export function Stat({ label, value, detail }) {
   return (
     <div className="min-w-0">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
@@ -67,7 +67,7 @@ function Stat({ label, value, detail }) {
   );
 }
 
-function TooltipBox({ title, rows }) {
+export function TooltipBox({ title, rows }) {
   return (
     <div className="rounded-lg border border-border bg-card px-3 py-2 text-xs shadow-md">
       <p className="font-semibold text-foreground">{title}</p>
@@ -88,7 +88,7 @@ function TooltipBox({ title, rows }) {
 // The chart's numbers as a table, shown on request (the SVG itself is
 // hidden from assistive technology). Rendered only while open, so a wide
 // table never widens the page on a phone; it scrolls inside the card.
-function DataTable({ caption, columns, rows }) {
+export function DataTable({ caption, columns, rows }) {
   const [open, setOpen] = useState(false);
   return (
     <details className="mt-3 text-xs min-w-0 max-w-full" onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -224,14 +224,14 @@ function Punctuality({ data }) {
 
 // ── Fuel and cost ──────────────────────────────────────────────────────────
 
-function FuelCost({ data, currentMonth }) {
+export function FuelCost({ data, currentMonth, hideHubLink = false }) {
   const { monthly, last30, byVehicle } = data;
   const hasFuel = monthly.some((m) => m.litres > 0);
   const rows = monthly.map((m) => ({ ...m, partial: m.month === currentMonth }));
 
   return (
     <Card id="fuel-title" icon={Fuel} title="Fuel and cost" subtitle="Fuel spend by month, last 6 months"
-      action={<Link to="/admin/fuel" className="text-sm font-medium text-link shrink-0">Fuel Hub</Link>}>
+      action={hideHubLink ? null : <Link to="/admin/fuel" className="text-sm font-medium text-link shrink-0">Fuel Hub</Link>}>
       {!hasFuel ? (
         <Empty>No fuel records in the last six months. Record fill-ups in the Fuel Hub to see spend and cost per km.</Empty>
       ) : (

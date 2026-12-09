@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Download, LogOut, Menu, MoreHorizontal, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Download, KeyRound, LogOut, Menu, MoreHorizontal, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { homeForRole } from '../../config/roles';
 import Brand from './Brand';
@@ -8,6 +8,7 @@ import Drawer from '../common/Drawer';
 import OrgSwitcher from '../common/OrgSwitcher';
 import ThemeToggle from '../common/ThemeToggle';
 import { PageBoundary } from '../common/ErrorBoundary';
+import ChangePasswordModal from '../auth/ChangePasswordModal';
 
 const MAX_TABS = 5;
 
@@ -23,6 +24,7 @@ export default function AppShell({ nav = [], onInstall, children }) {
   const mainRef = useRef(null);
   const firstRender = useRef(true);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   // Move focus to the page on navigation so keyboard and screen reader
   // users start at the new content (not on first load).
@@ -91,6 +93,10 @@ export default function AppShell({ nav = [], onInstall, children }) {
           )}
           <div className="flex items-center gap-1">
             <ThemeToggle />
+            <button type="button" onClick={() => setPasswordOpen(true)} className="icon-btn"
+              aria-label={session?.user?.hasPassword ? 'Change password' : 'Set a password'} title={session?.user?.hasPassword ? 'Change password' : 'Set a password'}>
+              <KeyRound size={20} aria-hidden="true" />
+            </button>
             {onInstall && (
               <button type="button" onClick={onInstall} className="icon-btn" aria-label="Install app" title="Install app">
                 <Download size={20} aria-hidden="true" />
@@ -211,11 +217,15 @@ export default function AppShell({ nav = [], onInstall, children }) {
               <Download size={18} aria-hidden="true" /> Install app
             </button>
           )}
+          <button type="button" onClick={() => { setMenuOpen(false); setPasswordOpen(true); }} className="btn-secondary justify-start">
+            <KeyRound size={18} aria-hidden="true" /> {session?.user?.hasPassword ? 'Change password' : 'Set a password'}
+          </button>
           <button type="button" onClick={handleLogout} className="btn-secondary justify-start">
             <LogOut size={18} aria-hidden="true" /> Sign out
           </button>
         </div>
       </Drawer>
+      <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
     </div>
   );
 }

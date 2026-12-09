@@ -2,6 +2,12 @@ import { systemPrisma as db } from '../config/db.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { verifyOnboardingToken } from '../services/session.service.js';
 import { requestableRoles } from '../config/roles.js';
+import {
+  findOrgWithSameName, MIN_SEARCH_LENGTH, orgNameKey, searchOrganizations as search,
+} from '../services/orgName.service.js';
+import { createRateLimiter } from '../utils/rateLimit.js';
+import { resolveSignInOutcome } from '../services/signin.service.js';
+import { respondToOutcome } from './session.controller.js';
 
 const PROFILES = ['UNIVERSITY', 'SCHOOL', 'COMPANY'];
 
@@ -14,7 +20,7 @@ export function requireOnboardingToken(req, res, next) {
     req.onboardingUserId = verifyOnboardingToken(token).userId;
     next();
   } catch {
-    res.status(401).json({ error: 'Please sign in with Google again.' });
+    res.status(401).json({ error: 'Your sign-in timed out. Please sign in again.', code: 'ONBOARDING_EXPIRED' });
   }
 }
 
@@ -31,10 +37,63 @@ async function uniqueSlug(name) {
   return `${base}-${Date.now()}`;
 }
 
-const activeOrgByCode = (value) => {
+// The active organisation behind a code. A code of an organisation that
+// was merged into another one leads to the organisation it was merged into.
+const activeOrgByCode = async (value) => {
   const code = String(value || '').trim().toLowerCase();
-  return code ? db.organization.findFirst({ where: { slug: code, status: 'ACTIVE' } }) : null;
+  if (!code) return null;
+  let org = await db.organization.findUnique({ where: { slug: code } });
+  for (let hops = 0; org?.mergedIntoId && hops < 5; hops += 1) {
+    org = await db.organization.findUnique({ where: { id: org.mergedIntoId } });
+  }
+  return org?.status === 'ACTIVE' ? org : null;
 };
+
+// Searching is for finding your own organisation, not for listing every
+// customer: 30 searches a minute per person is plenty for typing.
+export const searchLimiter = createRateLimiter({ limit: 30, windowMs: 60e3 });
+
+// Open (pending) access requests one person may have at a time.
+export const MAX_OPEN_REQUESTS = 3;
+
+// GET /onboarding/organizations?q=usiu[&purpose=register] — organisations
+// to choose from while typing (name, code or acronym; at least 3
+// characters; at most 5 results). Organisations that turned "Show in
+// search" off are not listed. With purpose=register, organisations
+// awaiting approval are included too, and a hidden organisation appears
+// only when its exact name is typed, so it is not registered again.
+export const searchOrganizations = asyncHandler(async (req, res) => {
+  if (!searchLimiter.take(`onboarding:${req.onboardingUserId}`)) {
+    return res.status(429).json({ error: 'Too many searches. Wait a minute and try again.' });
+  }
+  const q = String(req.query.q || '').slice(0, 80);
+  const registering = req.query.purpose === 'register';
+  const orgs = await search(q, {
+    statuses: registering ? ['ACTIVE', 'PENDING'] : ['ACTIVE'],
+    exactUnlisted: registering,
+    limit: 5,
+  });
+  res.json({
+    minLength: MIN_SEARCH_LENGTH,
+    organizations: orgs.map((o) => ({
+      name: o.name,
+      profile: o.profile,
+      status: o.status,
+      // A hidden organisation's code is not given out; its members share it.
+      ...(o.listedInSearch ? { slug: o.slug } : { hidden: true }),
+      roles: o.status === 'ACTIVE' && o.listedInSearch ? requestableRoles(o.profile) : [],
+    })),
+  });
+});
+
+// POST /onboarding/status — signs the person in once an administrator has
+// approved them (the "Check again" button), or reports where they stand.
+export const checkStatus = asyncHandler(async (req, res) => {
+  const user = await db.user.findUnique({ where: { id: req.onboardingUserId } });
+  if (!user) return res.status(401).json({ error: 'Your sign-in timed out. Please sign in again.', code: 'ONBOARDING_EXPIRED' });
+  const result = await respondToOutcome(res, await resolveSignInOutcome(user));
+  res.status(result.httpStatus).json(result.body);
+});
 
 // GET /onboarding/organizations/:code — the organisation behind a code and
 // the roles a requester may ask for there (e.g. Parent at a school). The
@@ -43,7 +102,7 @@ const activeOrgByCode = (value) => {
 export const lookupOrganization = asyncHandler(async (req, res) => {
   const org = await activeOrgByCode(req.params.code);
   if (!org) return res.status(404).json({ error: 'No active organisation uses that code.' });
-  res.json({ organization: { name: org.name, profile: org.profile }, roles: requestableRoles(org.profile) });
+  res.json({ organization: { name: org.name, profile: org.profile, slug: org.slug }, roles: requestableRoles(org.profile) });
 });
 
 // POST /onboarding/access-requests — { organizationCode, role, message }
@@ -64,6 +123,16 @@ export const requestAccess = asyncHandler(async (req, res) => {
     });
   }
 
+  // A few open requests at a time; asking the same organisation again is fine.
+  const open = await db.accessRequest.count({
+    where: { userId: req.onboardingUserId, status: 'PENDING', organizationId: { not: org.id } },
+  });
+  if (open >= MAX_OPEN_REQUESTS) {
+    return res.status(429).json({
+      error: `You already have ${open} requests waiting. Wait for an answer before asking another organisation.`,
+    });
+  }
+
   await db.accessRequest.upsert({
     where: { organizationId_userId: { organizationId: org.id, userId: req.onboardingUserId } },
     update: { status: 'PENDING', message, requestedRole, reviewedAt: null, reviewedById: null },
@@ -71,6 +140,24 @@ export const requestAccess = asyncHandler(async (req, res) => {
   });
   res.status(201).json({ message: `Your request was sent to ${org.name}. You can sign in once an administrator approves it.` });
 });
+
+function alreadyRegistered(org) {
+  const error = org.status === 'ACTIVE'
+    ? `${org.name} is already on Transtrack. Request access to it instead.`
+    : org.status === 'PENDING'
+      ? `${org.name} is already registered and awaiting approval. Ask the person who registered it to invite you, or request access once it is approved.`
+      : `${org.name} is already registered. Contact the Transtrack team if you need help.`;
+  const listed = org.listedInSearch && org.status === 'ACTIVE';
+  return {
+    code: 'ORG_EXISTS',
+    error: org.listedInSearch ? error : `${org.name} is already registered. Ask its transport office for an invitation or its code.`,
+    existing: {
+      name: org.name, profile: org.profile, status: org.status,
+      ...(org.listedInSearch ? { slug: org.slug } : { hidden: true }),
+      roles: listed ? requestableRoles(org.profile) : [],
+    },
+  };
+}
 
 // POST /onboarding/organizations — { name, profile }
 // Registers a new organisation. It stays PENDING (and its creator cannot
@@ -85,15 +172,29 @@ export const registerOrganization = asyncHandler(async (req, res) => {
     return res.status(400).json({ error: 'Choose University, School or Company.' });
   }
 
-  const org = await db.$transaction(async (tx) => {
-    const created = await tx.organization.create({
-      data: { name, profile, slug: await uniqueSlug(name), status: 'PENDING' },
+  // One organisation per name: "USIU", "Usiu" and "U.S.I.U." are the same.
+  const sameName = await findOrgWithSameName(name);
+  if (sameName) return res.status(409).json(alreadyRegistered(sameName));
+
+  let org;
+  try {
+    org = await db.$transaction(async (tx) => {
+      const created = await tx.organization.create({
+        data: { name, nameKey: orgNameKey(name), profile, slug: await uniqueSlug(name), status: 'PENDING' },
+      });
+      await tx.membership.create({
+        data: { organizationId: created.id, userId: req.onboardingUserId, role: 'ORG_ADMIN' },
+      });
+      return created;
     });
-    await tx.membership.create({
-      data: { organizationId: created.id, userId: req.onboardingUserId, role: 'ORG_ADMIN' },
-    });
-    return created;
-  });
+  } catch (err) {
+    // Two people registering the same name at the same moment.
+    if (err.code === 'P2002' && String(err.meta?.target).includes('nameKey')) {
+      const existing = await findOrgWithSameName(name);
+      if (existing) return res.status(409).json(alreadyRegistered(existing));
+    }
+    throw err;
+  }
 
   res.status(201).json({
     status: 'ORG_PENDING',

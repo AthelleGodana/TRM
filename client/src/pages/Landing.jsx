@@ -6,14 +6,6 @@ import { usePageTitle } from '../hooks/usePageTitle';
 
 const CONTACT = 'mailto:support@transtrack.online?subject=Transtrack%20for%20our%20organisation';
 
-// Plain facts about the product, not traffic numbers.
-const FACTS = [
-  ['Live', 'GPS tracking'],
-  ['M-Pesa', 'Payments'],
-  ['3', 'Organisation types'],
-  ['Google', 'Secure sign-in'],
-];
-
 // Public home page: one screen. Signed-in people go straight to their area.
 export default function Landing() {
   usePageTitle('');
@@ -50,15 +42,6 @@ export default function Landing() {
           <Link to="/terms" className="public-link">Terms</Link>
         </nav>
 
-        <dl className="mt-16 w-full max-w-4xl border-t border-slate-900/10 dark:border-white/10 pt-10
-                       grid grid-cols-2 md:grid-cols-4 gap-y-8">
-          {FACTS.map(([value, label]) => (
-            <div key={label} className="flex flex-col-reverse items-center gap-1.5">
-              <dt className="text-xs font-semibold uppercase tracking-[0.2em] text-primary-700 dark:text-primary-400">{label}</dt>
-              <dd className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">{value}</dd>
-            </div>
-          ))}
-        </dl>
       </main>
 
       <footer className="relative pb-6 text-center text-xs text-slate-500 dark:text-slate-500">
